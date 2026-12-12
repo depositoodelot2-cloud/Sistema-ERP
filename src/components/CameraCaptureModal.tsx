@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, Check, RefreshCw, Upload, X } from 'lucide-react';
+import { IMAGE_LIMITS, processProductImageSource } from '../utils/imageProcessor';
 
 interface CameraCaptureModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onCapture: (base64Image: string) => void;
+  onCapture: (webpObjectUrlOrData: string, rawFile?: Blob) => void;
 }
 
 export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
@@ -15,12 +16,17 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
+  const [capturedBlob, setCapturedBlob] = useState<Blob | null>(null);
   const [error, setError] = useState<string>('');
 
   useEffect(() => {
     if (!isOpen) {
       stopCamera();
+      if (capturedImage && capturedImage.startsWith('blob:')) {
+        URL.revokeObjectURL(capturedImage);
+      }
       setCapturedImage(null);
+      setCapturedBlob(null);
       setError('');
       return;
     }
@@ -61,82 +67,63 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     }
   };
 
-  const takePhoto = () => {
+  const takePhoto = async () => {
     if (!videoRef.current) return;
 
-    const maxDim = 500;
     const vWidth = videoRef.current.videoWidth || 640;
     const vHeight = videoRef.current.videoHeight || 640;
-    let width = vWidth;
-    let height = vHeight;
-    if (width > maxDim || height > maxDim) {
-      if (width > height) {
-        height = Math.round((height * maxDim) / width);
-        width = maxDim;
-      } else {
-        width = Math.round((width * maxDim) / height);
-        height = maxDim;
-      }
-    }
+    const scale = Math.min(1, IMAGE_LIMITS.PRINCIPAL_MAX_DIM / Math.max(vWidth, vHeight));
+    const width = Math.max(1, Math.round(vWidth * scale));
+    const height = Math.max(1, Math.round(vHeight * scale));
 
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (ctx) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(videoRef.current, 0, 0, width, height);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
-      setCapturedImage(dataUrl);
-      stopCamera();
+      canvas.toBlob(
+        async (rawBlob) => {
+          if (!rawBlob) return;
+          try {
+            const rawFile = new File([rawBlob], 'camera-photo.webp', { type: 'image/webp' });
+            const processed = await processProductImageSource(rawFile);
+            const previewUrl = URL.createObjectURL(processed.principalBlob);
+            setCapturedImage(previewUrl);
+            setCapturedBlob(processed.principalBlob);
+            stopCamera();
+          } catch (err) {
+            setError(err instanceof Error ? err.message : 'Falha ao processar foto.');
+          }
+        },
+        'image/webp',
+        IMAGE_LIMITS.PRINCIPAL_TARGET_QUALITY
+      );
     }
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const rawUrl = event.target?.result as string;
-        if (!rawUrl) return;
-        const img = new Image();
-        img.onload = () => {
-          const maxDim = 500;
-          let width = img.width;
-          let height = img.height;
-          if (width > maxDim || height > maxDim) {
-            if (width > height) {
-              height = Math.round((height * maxDim) / width);
-              width = maxDim;
-            } else {
-              width = Math.round((width * maxDim) / height);
-              height = maxDim;
-            }
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, width, height);
-            setCapturedImage(canvas.toDataURL('image/jpeg', 0.75));
-          } else {
-            setCapturedImage(rawUrl);
-          }
-          stopCamera();
-        };
-        img.onerror = () => {
-          setCapturedImage(rawUrl);
-          stopCamera();
-        };
-        img.src = rawUrl;
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    setError('');
+    try {
+      const processed = await processProductImageSource(file);
+      const previewUrl = URL.createObjectURL(processed.principalBlob);
+      setCapturedImage(previewUrl);
+      setCapturedBlob(processed.principalBlob);
+      stopCamera();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao processar arquivo de imagem.');
+    } finally {
+      e.target.value = '';
     }
   };
 
   const handleConfirm = () => {
     if (capturedImage) {
-      onCapture(capturedImage);
+      onCapture(capturedImage, capturedBlob || undefined);
       onClose();
     }
   };

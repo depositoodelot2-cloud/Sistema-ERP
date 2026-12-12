@@ -17,6 +17,10 @@
         "minStock": { "type": "number", "description": "Minimum warning stock" },
         "unit": { "type": "string", "description": "Unit of measurement (un, kg, etc.)" },
         "imageUrl": { "type": "string", "description": "Optional image URL" },
+        "thumbnailUrl": { "type": "string", "description": "Optional WebP thumbnail URL" },
+        "imageStoragePath": { "type": "string", "description": "Firebase Storage path for principal WebP image" },
+        "thumbnailStoragePath": { "type": "string", "description": "Firebase Storage path for 100x100 WebP thumbnail" },
+        "imageUpdatedAt": { "type": "string", "description": "ISO timestamp of last image update" },
         "createdAt": { "type": "string", "description": "ISO date string created" },
         "updatedAt": { "type": "string", "description": "ISO date string updated" }
       },

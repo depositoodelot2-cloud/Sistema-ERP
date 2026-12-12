@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { Eye, Package, Plus } from 'lucide-react';
+import { getProductImageSpec } from '../lib/storageImageService';
 import { Product } from '../types';
 import { formatCurrency } from '../utils/formatters';
+import { OptimizedProductImage } from './OptimizedProductImage';
 import { ProductImageZoomModal } from './ProductImageZoomModal';
 
 interface ProductCardProps {
@@ -19,6 +21,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
   const isLowStock = product.stock <= product.minStock && product.stock > 0;
   const isOutOfStock = product.stock <= 0;
+  const hasImage = Boolean(
+    product.thumbnailUrl ||
+      product.thumbnailStoragePath ||
+      product.imageUrl ||
+      product.imageStoragePath
+  );
 
   return (
     <>
@@ -27,21 +35,26 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         {/* Product Image & Badges */}
         <div
           onClick={(e) => {
-            if (product.imageUrl) {
+            if (hasImage) {
               e.stopPropagation();
               setShowZoom(true);
             }
           }}
           className={`relative aspect-4/3 w-full bg-slate-100 dark:bg-slate-800/80 overflow-hidden ${
-            product.imageUrl ? 'cursor-zoom-in' : ''
+            hasImage ? 'cursor-zoom-in' : ''
           }`}
         >
-          {product.imageUrl ? (
-            <img
-              src={product.imageUrl}
+          {hasImage ? (
+            <OptimizedProductImage
+              {...getProductImageSpec(product, 'thumb')}
               alt={product.name}
               className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-              loading="lazy"
+              fallback={
+                <div className="w-full h-full flex flex-col items-center justify-center text-slate-300 dark:text-slate-600 gap-1">
+                  <Package className="w-8 h-8 stroke-1" />
+                  <span className="text-[10px] font-semibold">Sem foto</span>
+                </div>
+              }
             />
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center text-slate-300 dark:text-slate-600 gap-1">
@@ -51,7 +64,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           )}
 
           {/* Quick Zoom Button */}
-          {product.imageUrl && (
+          {hasImage && (
             <button
               type="button"
               onClick={(e) => {

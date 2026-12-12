@@ -3,6 +3,10 @@ import {
   batchSyncAllToFirestore,
   initFirestoreSyncListeners,
 } from '../lib/firestoreSync';
+import {
+  ensureBackgroundProductSync,
+  initLocalProductCache,
+} from '../lib/localProductCache';
 import { Category, Customer, Operator, Sale, StoreSettings } from '../types';
 import { safeSetItem } from '../utils/safeStorage';
 import {
@@ -17,6 +21,12 @@ export function useFirestoreSync() {
   const [lastSyncTime, setLastSyncTime] = useState<Date | null>(new Date());
 
   useEffect(() => {
+    // 0. Warm up IndexedDB product cache immediately (~20ms) and schedule paginated read-only sync
+    void initLocalProductCache();
+    const bgTimer = window.setTimeout(() => {
+      void ensureBackgroundProductSync();
+    }, 350);
+
     // 1. Lightweight initial push of small config collections only (never push 6,577 products on boot)
     const initialSyncToCloud = async () => {
       try {
@@ -87,6 +97,7 @@ export function useFirestoreSync() {
     });
 
     return () => {
+      window.clearTimeout(bgTimer);
       unsubscribe();
     };
   }, []);

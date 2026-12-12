@@ -13,6 +13,10 @@ export interface Product {
   minStock: number;
   unit: UnitType;
   imageUrl?: string;
+  thumbnailUrl?: string;
+  imageStoragePath?: string;
+  thumbnailStoragePath?: string;
+  imageUpdatedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

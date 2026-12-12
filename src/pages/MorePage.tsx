@@ -7,6 +7,7 @@ import {
   Download,
   Edit2,
   FileSpreadsheet,
+  Image as ImageIcon,
   Plus,
   Printer,
   RefreshCw,
@@ -23,6 +24,10 @@ import {
   X,
 } from 'lucide-react';
 import { batchSyncAllToFirestore } from '../lib/firestoreSync';
+import {
+  ImageDiagnosticReport,
+  runReadOnlyImageDiagnostic,
+} from '../lib/imageDiagnosticService';
 import { CategoryFormModal } from '../components/CategoryFormModal';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { CustomerFormModal } from '../components/CustomerFormModal';
@@ -86,23 +91,38 @@ export const MorePage: React.FC = () => {
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [showStandardizeModal, setShowStandardizeModal] = useState(false);
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const [isRunningImageDiagnostic, setIsRunningImageDiagnostic] = useState(false);
+  const [diagnosticProgressCount, setDiagnosticProgressCount] = useState(0);
+  const [imageDiagnosticReport, setImageDiagnosticReport] =
+    useState<ImageDiagnosticReport | null>(null);
+  const [imageDiagnosticError, setImageDiagnosticError] = useState<string | null>(null);
+  const [totalProducts, setTotalProducts] = useState<number>(() => getStoredProducts().length);
 
   useEffect(() => {
     const handleCust = () => setCustomers(getStoredCustomers());
     const handleCat = () => setCategories(getStoredCategories());
     const handleOps = () => setOperators(getStoredOperators());
     const handleSet = () => setSettings(getStoredSettings());
+    const handleProdCount = () => setTotalProducts(getStoredProducts().length);
 
     window.addEventListener('odelot_customers_changed', handleCust);
     window.addEventListener('odelot_categories_changed', handleCat);
     window.addEventListener('odelot_operators_changed', handleOps);
     window.addEventListener('odelot_settings_changed', handleSet);
+    window.addEventListener('odelot_products_changed', handleProdCount);
+    window.addEventListener('odelot_product_cache_updated', handleProdCount);
+    window.addEventListener('odelot_product_upserted', handleProdCount);
+    window.addEventListener('odelot_product_deleted', handleProdCount);
 
     return () => {
       window.removeEventListener('odelot_customers_changed', handleCust);
       window.removeEventListener('odelot_categories_changed', handleCat);
       window.removeEventListener('odelot_operators_changed', handleOps);
       window.removeEventListener('odelot_settings_changed', handleSet);
+      window.removeEventListener('odelot_products_changed', handleProdCount);
+      window.removeEventListener('odelot_product_cache_updated', handleProdCount);
+      window.removeEventListener('odelot_product_upserted', handleProdCount);
+      window.removeEventListener('odelot_product_deleted', handleProdCount);
     };
   }, []);
 
@@ -371,11 +391,35 @@ export const MorePage: React.FC = () => {
     }
   };
 
+  const formatDiagnosticBytes = (bytes: number): string => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
+
+  const handleRunImageDiagnostic = async () => {
+    if (isRunningImageDiagnostic) return;
+    setIsRunningImageDiagnostic(true);
+    setDiagnosticProgressCount(0);
+    setImageDiagnosticError(null);
+    try {
+      const report = await runReadOnlyImageDiagnostic({
+        onProgress: (count) => setDiagnosticProgressCount(count),
+      });
+      setImageDiagnosticReport(report);
+    } catch (err) {
+      setImageDiagnosticError(
+        err instanceof Error ? err.message : 'Não foi possível concluir o diagnóstico de imagens.'
+      );
+    } finally {
+      setIsRunningImageDiagnostic(false);
+    }
+  };
+
   // Filtered customers with semantic, partial & intent matching
   const filteredCustomers = filterAndRankCustomers(customers, customerSearch);
 
   // DB stats
-  const totalProducts = getStoredProducts().length;
   const totalSales = getStoredSales().length;
 
   return (
@@ -1141,6 +1185,106 @@ export const MorePage: React.FC = () => {
                   className="hidden"
                 />
               </label>
+            </div>
+
+            {/* Diagnóstico de Imagens (Somente Leitura) */}
+            <div className="p-3.5 rounded-2xl bg-sky-50/70 dark:bg-sky-950/20 border border-sky-200 dark:border-sky-900/50 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <ImageIcon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                    <span>Diagnóstico de Imagens (Somente Leitura)</span>
+                  </h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Analisa produtos paginados no banco sem alterar, excluir ou migrar nenhum dado
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRunImageDiagnostic}
+                  disabled={isRunningImageDiagnostic}
+                  className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 shadow-xs active:scale-95 transition-all cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRunningImageDiagnostic ? 'animate-spin' : ''}`} />
+                  <span>
+                    {isRunningImageDiagnostic
+                      ? `Analisando (${diagnosticProgressCount})...`
+                      : 'Analisar'}
+                  </span>
+                </button>
+              </div>
+
+              {imageDiagnosticError && (
+                <div className="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-[11px] font-semibold">
+                  {imageDiagnosticError}
+                </div>
+              )}
+
+              {imageDiagnosticReport && (
+                <div className="space-y-2.5 pt-1 border-t border-sky-200/70 dark:border-sky-900/50">
+                  <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                    <span>
+                      Fonte:{' '}
+                      {imageDiagnosticReport.source === 'firestore'
+                        ? 'Firestore (lotes de 250)'
+                        : 'Cache Local'}
+                    </span>
+                    <span>Total analisado: {imageDiagnosticReport.totalProducts}</span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <div className="p-2 rounded-xl bg-white dark:bg-[#0e172a] border border-slate-200 dark:border-[#1e3056]">
+                      <div className="text-[10px] font-bold text-slate-500 uppercase">Base64 Firestore</div>
+                      <div className="text-sm font-black text-amber-600 dark:text-amber-400">
+                        {imageDiagnosticReport.base64Count}
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        Total: {formatDiagnosticBytes(imageDiagnosticReport.base64TotalBytes)}
+                      </div>
+                    </div>
+
+                    <div className="p-2 rounded-xl bg-white dark:bg-[#0e172a] border border-slate-200 dark:border-[#1e3056]">
+                      <div className="text-[10px] font-bold text-slate-500 uppercase">Firebase Storage</div>
+                      <div className="text-sm font-black text-emerald-600 dark:text-emerald-400">
+                        {imageDiagnosticReport.storageCount}
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        Miniaturas: {imageDiagnosticReport.withThumbCount}
+                      </div>
+                    </div>
+
+                    <div className="p-2 rounded-xl bg-white dark:bg-[#0e172a] border border-slate-200 dark:border-[#1e3056]">
+                      <div className="text-[10px] font-bold text-slate-500 uppercase">Sem Imagem / URL</div>
+                      <div className="text-sm font-black text-slate-700 dark:text-slate-200">
+                        {imageDiagnosticReport.withoutImage} / {imageDiagnosticReport.externalUrlCount}
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        Média Base64:{' '}
+                        {formatDiagnosticBytes(imageDiagnosticReport.base64AverageBytes)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-2 rounded-xl bg-white dark:bg-[#0e172a] border border-slate-200 dark:border-[#1e3056] text-[10px] text-slate-600 dark:text-slate-300 space-y-0.5">
+                    <div>
+                      <span className="font-bold">Maior Base64 encontrado:</span>{' '}
+                      {formatDiagnosticBytes(imageDiagnosticReport.base64MaxBytes)}
+                    </div>
+                    <div>
+                      <span className="font-bold">ID de empresa detectado (settings/products):</span>{' '}
+                      {imageDiagnosticReport.settingsHasEmpresaId ||
+                      imageDiagnosticReport.detectedCompanyIds.length > 0
+                        ? [
+                            imageDiagnosticReport.settingsHasEmpresaId,
+                            ...imageDiagnosticReport.detectedCompanyIds,
+                          ]
+                            .filter(Boolean)
+                            .join(', ')
+                        : 'Nenhum encontrado (coleção raiz única)'}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Padronizar Nomes */}

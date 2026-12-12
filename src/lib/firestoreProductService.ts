@@ -12,30 +12,46 @@ import {
   where,
 } from 'firebase/firestore';
 import { Product } from '../types';
-import { db } from './firebase';
-import { COLLECTIONS } from './firestoreSync';
 import { filterAndRankProducts, normalizeText } from '../utils/semanticSearch';
 import { getStoredProducts } from '../utils/storage';
+import { db } from './firebase';
+import { COLLECTIONS } from './firestoreSync';
+import {
+  ensureBackgroundProductSync,
+  findCachedProductByBarcodeOrCode,
+  getLocalCachedProductsCount,
+  getLocalCachePage,
+  initLocalProductCache,
+  isLocalProductCacheReady,
+  searchLocalProductCache,
+} from './localProductCache';
 
 export interface ProductPageResult {
   items: Product[];
   lastDoc: QueryDocumentSnapshot | null;
   hasMore: boolean;
+  totalCount?: number;
 }
 
-const searchResultCache = new Map<string, Product[]>();
+export interface ProductSearchResult {
+  items: Product[];
+  totalMatches: number;
+  hasMore: boolean;
+}
+
+const searchResultCache = new Map<string, ProductSearchResult>();
 const MAX_CACHE_ENTRIES = 60;
 
 export function clearProductSearchCache(): void {
   searchResultCache.clear();
 }
 
-function setCachedSearch(key: string, results: Product[]): void {
+function setCachedSearch(key: string, result: ProductSearchResult): void {
   if (searchResultCache.size >= MAX_CACHE_ENTRIES) {
     const firstKey = searchResultCache.keys().next().value;
     if (firstKey !== undefined) searchResultCache.delete(firstKey);
   }
-  searchResultCache.set(key, results);
+  searchResultCache.set(key, result);
 }
 
 function toTitleCaseWords(text: string): string {
@@ -73,18 +89,22 @@ function getLocalFallbackPage(
   if (stockFilter === 'critical') {
     local = local.filter((p) => p.stock <= p.minStock);
   }
-  local = [...local].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { sensitivity: 'base' }));
+  local = [...local].sort((a, b) =>
+    a.name.localeCompare(b.name, 'pt-BR', { sensitivity: 'base' })
+  );
   const slice = local.slice(offset, offset + pageSize);
   return {
     items: slice,
     lastDoc: null,
     hasMore: offset + pageSize < local.length,
+    totalCount: local.length,
   };
 }
 
 /**
- * Fetches a bounded page of products from Firestore using limit() and startAfter().
- * Never loads all 6,577 documents on open.
+ * Fetches a bounded page of 50 products.
+ * Uses the IndexedDB + pre-normalized in-memory cache when synced (0ms),
+ * or Firestore limit(50) + startAfter() while background sync warms up.
  */
 export async function fetchProductsPage(params: {
   pageSize?: number;
@@ -101,11 +121,29 @@ export async function fetchProductsPage(params: {
     localOffset = 0,
   } = params;
 
+  await initLocalProductCache();
+
+  if (isLocalProductCacheReady()) {
+    const cachedPage = getLocalCachePage({
+      pageSize,
+      offset: localOffset,
+      category,
+      stockFilter,
+    });
+    return {
+      items: cachedPage.items,
+      lastDoc: null,
+      hasMore: cachedPage.hasMore,
+      totalCount: cachedPage.totalCount,
+    };
+  }
+
+  // Trigger non-blocking background cache sync if not started yet
+  void ensureBackgroundProductSync();
+
   const productsRef = collection(db, COLLECTIONS.PRODUCTS);
 
   try {
-    // Special bounded scan when filtering critical stock (stock <= minStock)
-    // Orders by stock ASC so depleted/low-stock items appear in the earliest chunks
     if (stockFilter === 'critical') {
       const collected: Product[] = [];
       let cursor: QueryDocumentSnapshot | null = afterDoc;
@@ -131,7 +169,6 @@ export async function fetchProductsPage(params: {
           snap = await getDocs(query(productsRef, ...constraints));
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          // Fallback if composite index on category+stock isn't created yet
           if (msg.includes('index') && category !== 'all') {
             const fallbackConstraints: QueryConstraint[] = [
               where('category', '==', category),
@@ -183,7 +220,6 @@ export async function fetchProductsPage(params: {
       };
     }
 
-    // Standard paginated query with orderBy('name'), orderBy(documentId()), limit(pageSize + 1)
     const buildQuery = (withOrder: boolean) => {
       const constraints: QueryConstraint[] = [];
       if (category !== 'all') {
@@ -204,7 +240,6 @@ export async function fetchProductsPage(params: {
       snap = await getDocs(buildQuery(true));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      // Graceful fallback if composite index (category + name) isn't created yet
       if (msg.includes('index') && category !== 'all') {
         snap = await getDocs(buildQuery(false));
       } else {
@@ -234,9 +269,14 @@ export async function fetchProductsPage(params: {
 }
 
 /**
- * Counts products on the server via aggregation without downloading documents.
+ * Counts products via local synced cache (0 reads) or server aggregation.
  */
 export async function fetchProductsCount(category: string = 'all'): Promise<number | null> {
+  await initLocalProductCache();
+  if (isLocalProductCacheReady()) {
+    return getLocalCachedProductsCount(category);
+  }
+
   try {
     const productsRef = collection(db, COLLECTIONS.PRODUCTS);
     const q =
@@ -255,12 +295,18 @@ export async function fetchProductsCount(category: string = 'all'): Promise<numb
 }
 
 /**
- * Direct exact lookup by barcode or internal code (limit 5) for USB/Bluetooth/Camera scanners.
+ * Instant O(1) barcode/internal-code lookup in local cache, with exact Firestore fallback.
  */
 export async function findProductByBarcodeOrCode(rawCode: string): Promise<Product | null> {
   const clean = rawCode.trim();
   if (!clean) return null;
   const codeNoHash = clean.replace(/^#/, '');
+
+  await initLocalProductCache();
+  const cachedHit = findCachedProductByBarcodeOrCode(clean);
+  if (cachedHit) {
+    return cachedHit;
+  }
 
   try {
     const productsRef = collection(db, COLLECTIONS.PRODUCTS);
@@ -276,7 +322,6 @@ export async function findProductByBarcodeOrCode(rawCode: string): Promise<Produ
       return byCode.docs[0].data() as Product;
     }
 
-    // Also try barcode without leading hash if user scanned with #
     if (codeNoHash !== clean) {
       const byBarcodeNoHash = await getDocs(
         query(productsRef, where('barcode', '==', codeNoHash), limit(5))
@@ -289,7 +334,6 @@ export async function findProductByBarcodeOrCode(rawCode: string): Promise<Produ
     console.warn('[FirestoreProducts] Barcode lookup fallback to local cache:', err);
   }
 
-  // Fallback to local cache if present
   const local = getStoredProducts();
   return (
     local.find(
@@ -303,33 +347,59 @@ export async function findProductByBarcodeOrCode(rawCode: string): Promise<Produ
 }
 
 /**
- * Optimized hybrid search across Firestore with limit(), query caching,
- * cancellation support, barcode/code priority, prefix search, and token search.
+ * Searches across ALL ~6,577 items with 50-per-page pagination, LRU cache, and stale-request cancellation.
+ * Uses the pre-normalized IndexedDB/in-memory index (~2-5ms) when synced,
+ * or indexed Firestore queries + background sync warmup on initial cold start.
  */
-export async function searchProductsOptimized(params: {
+export async function searchProductsPaginated(params: {
   queryText: string;
   category?: string;
   stockFilter?: 'all' | 'critical';
-  maxResults?: number;
+  offset?: number;
+  pageSize?: number;
   isCancelled?: () => boolean;
-}): Promise<Product[]> {
+}): Promise<ProductSearchResult> {
   const {
     queryText,
     category = 'all',
     stockFilter = 'all',
-    maxResults = 50,
+    offset = 0,
+    pageSize = 50,
     isCancelled,
   } = params;
 
   const trimmed = queryText.trim();
   const normQuery = normalizeText(trimmed);
-  if (!normQuery) return [];
+  if (!normQuery) {
+    return { items: [], totalMatches: 0, hasMore: false };
+  }
 
-  const cacheKey = `${category}::${stockFilter}::${normQuery}`;
+  await initLocalProductCache();
+  if (isCancelled?.()) {
+    return { items: [], totalMatches: 0, hasMore: false };
+  }
+
+  const cacheKey = `${category}::${stockFilter}::${offset}::${pageSize}::${normQuery}`;
   const cached = searchResultCache.get(cacheKey);
   if (cached) {
-    return cached.slice(0, maxResults);
+    return cached;
   }
+
+  // Fast path: full 6,577-item pre-normalized local index is ready (~2-5ms across all products)
+  if (isLocalProductCacheReady()) {
+    const localRes = searchLocalProductCache({
+      queryText: trimmed,
+      category,
+      stockFilter,
+      offset,
+      limit: pageSize,
+    });
+    setCachedSearch(cacheKey, localRes);
+    return localRes;
+  }
+
+  // Cold-start path: wait briefly for background sync or run Firestore indexed queries + partial cache
+  void ensureBackgroundProductSync();
 
   const cleanCode = trimmed.replace(/^#/, '');
   const isNumericOrCodeLike = /^[#0-9a-zA-Z_-]+$/.test(trimmed) && /\d/.test(trimmed);
@@ -348,7 +418,6 @@ export async function searchProductsOptimized(params: {
   try {
     const queryPromises: Array<Promise<void>> = [];
 
-    // 1. Exact & prefix lookup for barcode and internal code (highest priority)
     if (isNumericOrCodeLike || trimmed.startsWith('#')) {
       queryPromises.push(
         getDocs(query(productsRef, where('barcode', '==', trimmed), limit(10))).then((s) =>
@@ -376,7 +445,6 @@ export async function searchProductsOptimized(params: {
       );
     }
 
-    // 2. Indexed token lookup (array-contains) for products with searchTokens
     const firstToken = normQuery.split(/\s+/).filter(Boolean)[0];
     if (firstToken && firstToken.length >= 2) {
       queryPromises.push(
@@ -386,7 +454,6 @@ export async function searchProductsOptimized(params: {
       );
     }
 
-    // 3. Normalized nameLower prefix lookup + legacy name casing prefix lookups (compatible with existing 6,577 docs)
     queryPromises.push(
       getDocs(
         query(
@@ -418,17 +485,30 @@ export async function searchProductsOptimized(params: {
   }
 
   if (isCancelled?.()) {
-    return [];
+    return { items: [], totalMatches: 0, hasMore: false };
   }
 
-  // Merge any locally cached matches (0 Firestore reads) so substring/semantic matches work smoothly
+  // Merge any partially synced local cache hits
+  const partialLocal = searchLocalProductCache({
+    queryText: trimmed,
+    category,
+    stockFilter,
+    offset: 0,
+    limit: 200,
+  });
+  for (const p of partialLocal.items) {
+    if (!candidateMap.has(p.id)) {
+      candidateMap.set(p.id, p);
+    }
+  }
+
   const localProducts = getStoredProducts();
-  if (localProducts.length > 0) {
+  if (localProducts.length > 0 && candidateMap.size < pageSize) {
     const localMatches = filterAndRankProducts(
       localProducts,
       trimmed,
       category !== 'all' ? category : undefined
-    ).slice(0, maxResults);
+    ).slice(0, 200);
 
     for (const p of localMatches) {
       if (stockFilter === 'critical' && p.stock > p.minStock) continue;
@@ -444,11 +524,39 @@ export async function searchProductsOptimized(params: {
     trimmed,
     category !== 'all' ? category : undefined
   );
+  const filtered =
+    stockFilter === 'critical' ? ranked.filter((p) => p.stock <= p.minStock) : ranked;
 
-  const finalResults = (
-    stockFilter === 'critical' ? ranked.filter((p) => p.stock <= p.minStock) : ranked
-  ).slice(0, maxResults);
+  const pageItems = filtered.slice(offset, offset + pageSize);
+  const result: ProductSearchResult = {
+    items: pageItems,
+    totalMatches: filtered.length,
+    hasMore: offset + pageItems.length < filtered.length,
+  };
 
-  setCachedSearch(cacheKey, finalResults);
-  return finalResults;
+  if (isLocalProductCacheReady()) {
+    setCachedSearch(cacheKey, result);
+  }
+  return result;
+}
+
+/**
+ * Backward-compatible helper returning up to maxResults items.
+ */
+export async function searchProductsOptimized(params: {
+  queryText: string;
+  category?: string;
+  stockFilter?: 'all' | 'critical';
+  maxResults?: number;
+  isCancelled?: () => boolean;
+}): Promise<Product[]> {
+  const res = await searchProductsPaginated({
+    queryText: params.queryText,
+    category: params.category,
+    stockFilter: params.stockFilter,
+    offset: 0,
+    pageSize: params.maxResults ?? 50,
+    isCancelled: params.isCancelled,
+  });
+  return res.items;
 }

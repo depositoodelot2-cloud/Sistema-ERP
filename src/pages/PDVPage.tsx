@@ -17,6 +17,7 @@ import { QueryDocumentSnapshot } from 'firebase/firestore';
 import { BarcodeScannerModal } from '../components/BarcodeScannerModal';
 import { CartDrawerModal } from '../components/CartDrawerModal';
 import { CheckoutModal } from '../components/CheckoutModal';
+import { OptimizedProductImage } from '../components/OptimizedProductImage';
 import { ProductImageZoomModal } from '../components/ProductImageZoomModal';
 import { QuoteModal } from '../components/QuoteModal';
 import { ReceiptModal } from '../components/ReceiptModal';
@@ -28,14 +29,21 @@ import {
   fetchProductsCount,
   fetchProductsPage,
   findProductByBarcodeOrCode,
-  searchProductsOptimized,
+  searchProductsPaginated,
 } from '../lib/firestoreProductService';
+import {
+  CachedProductRecord,
+  getLocalCachedProductsCount,
+  hydrateVisibleProductImages,
+  isLocalProductCacheReady,
+} from '../lib/localProductCache';
+import { getProductImageSpec } from '../lib/storageImageService';
 import { Category, Product, Sale } from '../types';
 import { formatCurrency, formatNumber } from '../utils/formatters';
 import { getStoredCategories } from '../utils/storage';
 
-const PDV_PAGE_SIZE = 40;
-const SEARCH_DEBOUNCE_MS = 300;
+const PDV_PAGE_SIZE = 50;
+const SEARCH_DEBOUNCE_MS = 250;
 
 export const PDVPage: React.FC = () => {
   const [products, setProducts] = useState<Product[]>([]);
@@ -51,6 +59,7 @@ export const PDVPage: React.FC = () => {
   const [hasMore, setHasMore] = useState<boolean>(false);
   const [lastDoc, setLastDoc] = useState<QueryDocumentSnapshot | null>(null);
   const [totalCatalogCount, setTotalCatalogCount] = useState<number | null>(null);
+  const [searchTotalCount, setSearchTotalCount] = useState<number | null>(null);
 
   const listRequestIdRef = useRef<number>(0);
   const lastExecutedSearchRef = useRef<string>('');
@@ -96,39 +105,81 @@ export const PDVPage: React.FC = () => {
     setEditingQtyProductId(null);
   };
 
-  // Load lightweight first page when category changes (when search is empty)
-  const loadInitialCategoryPage = useCallback(async (category: string) => {
-    const reqId = ++listRequestIdRef.current;
-    setIsLoading(true);
-    setHasMore(false);
-    setLastDoc(null);
-
-    const [pageRes, countRes] = await Promise.all([
-      fetchProductsPage({
-        pageSize: PDV_PAGE_SIZE,
-        category,
-        stockFilter: 'all',
-        afterDoc: null,
-        localOffset: 0,
-      }),
-      fetchProductsCount(category),
-    ]);
-
-    if (reqId !== listRequestIdRef.current) return;
-
-    setProducts(pageRes.items);
-    setLastDoc(pageRes.lastDoc);
-    setHasMore(pageRes.hasMore);
-    if (countRes !== null) {
-      setTotalCatalogCount(countRes);
-    }
-    setIsLoading(false);
+  const hydratePageImages = useCallback((itemsToHydrate: Product[]) => {
+    void hydrateVisibleProductImages(itemsToHydrate, (imageMap) => {
+      setProducts((prev) =>
+        prev.map((p) => {
+          const img = imageMap.get(p.id);
+          return img ? { ...p, imageUrl: img } : p;
+        })
+      );
+    });
   }, []);
 
+  // Load lightweight first page (50 items) when category changes (when search is empty)
+  const loadInitialCategoryPage = useCallback(
+    async (category: string) => {
+      const reqId = ++listRequestIdRef.current;
+      setIsLoading(true);
+      setHasMore(false);
+      setLastDoc(null);
+      setSearchTotalCount(null);
+
+      const [pageRes, countRes] = await Promise.all([
+        fetchProductsPage({
+          pageSize: PDV_PAGE_SIZE,
+          category,
+          stockFilter: 'all',
+          afterDoc: null,
+          localOffset: 0,
+        }),
+        fetchProductsCount(category),
+      ]);
+
+      if (reqId !== listRequestIdRef.current) return;
+
+      setProducts(pageRes.items);
+      setLastDoc(pageRes.lastDoc);
+      setHasMore(pageRes.hasMore);
+      if (pageRes.totalCount !== undefined) {
+        setTotalCatalogCount(pageRes.totalCount);
+      } else if (countRes !== null) {
+        setTotalCatalogCount(countRes);
+      }
+      setIsLoading(false);
+      hydratePageImages(pageRes.items);
+    },
+    [hydratePageImages]
+  );
+
   const handleLoadMore = async () => {
-    if (isLoadingMore || !hasMore || searchQuery.trim()) return;
+    if (isLoadingMore || !hasMore) return;
     setIsLoadingMore(true);
     const reqId = listRequestIdRef.current;
+    const trimmed = searchQuery.trim();
+
+    if (trimmed) {
+      const res = await searchProductsPaginated({
+        queryText: trimmed,
+        category: selectedCategory,
+        offset: products.length,
+        pageSize: PDV_PAGE_SIZE,
+        isCancelled: () => reqId !== listRequestIdRef.current,
+      });
+
+      if (reqId !== listRequestIdRef.current) return;
+
+      setProducts((prev) => {
+        const existingIds = new Set(prev.map((p) => p.id));
+        const fresh = res.items.filter((p) => !existingIds.has(p.id));
+        return [...prev, ...fresh];
+      });
+      setHasMore(res.hasMore);
+      setSearchTotalCount(res.totalMatches);
+      setIsLoadingMore(false);
+      hydratePageImages(res.items);
+      return;
+    }
 
     const pageRes = await fetchProductsPage({
       pageSize: PDV_PAGE_SIZE,
@@ -148,6 +199,7 @@ export const PDVPage: React.FC = () => {
     setLastDoc(pageRes.lastDoc);
     setHasMore(pageRes.hasMore);
     setIsLoadingMore(false);
+    hydratePageImages(pageRes.items);
   };
 
   // Debounced search & category loading with stale-request cancellation
@@ -157,6 +209,7 @@ export const PDVPage: React.FC = () => {
 
     if (!trimmed) {
       lastExecutedSearchRef.current = '';
+      setSearchTotalCount(null);
       loadInitialCategoryPage(selectedCategory);
       return;
     }
@@ -171,25 +224,29 @@ export const PDVPage: React.FC = () => {
     setHasMore(false);
 
     const timer = window.setTimeout(async () => {
-      const results = await searchProductsOptimized({
+      const res = await searchProductsPaginated({
         queryText: trimmed,
         category: selectedCategory,
-        maxResults: 50,
+        offset: 0,
+        pageSize: PDV_PAGE_SIZE,
         isCancelled: () => cancelled || reqId !== listRequestIdRef.current,
       });
 
       if (cancelled || reqId !== listRequestIdRef.current) return;
 
       lastExecutedSearchRef.current = searchKey;
-      setProducts(results);
+      setProducts(res.items);
+      setHasMore(res.hasMore);
+      setSearchTotalCount(res.totalMatches);
       setIsLoading(false);
+      hydratePageImages(res.items);
     }, SEARCH_DEBOUNCE_MS);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [searchQuery, selectedCategory, loadInitialCategoryPage]);
+  }, [searchQuery, selectedCategory, loadInitialCategoryPage, hydratePageImages]);
 
   // Barcode scan handler (prioritizes exact lookup in Firestore without loading catalog)
   const handleBarcodeScanned = useCallback(
@@ -303,18 +360,42 @@ export const PDVPage: React.FC = () => {
       setProducts((prev) => prev.filter((p) => p.id !== productId));
     };
 
+    const handleCacheUpdated = () => {
+      clearProductSearchCache();
+      if (isLocalProductCacheReady()) {
+        setTotalCatalogCount(getLocalCachedProductsCount(selectedCategory));
+      }
+      const trimmed = searchQuery.trim();
+      if (trimmed) {
+        lastExecutedSearchRef.current = '';
+        void searchProductsPaginated({
+          queryText: trimmed,
+          category: selectedCategory,
+          offset: 0,
+          pageSize: PDV_PAGE_SIZE,
+        }).then((res) => {
+          setProducts(res.items);
+          setHasMore(res.hasMore);
+          setSearchTotalCount(res.totalMatches);
+          hydratePageImages(res.items);
+        });
+      }
+    };
+
     window.addEventListener('odelot_categories_changed', handleCategoriesChange);
     window.addEventListener('odelot_products_stock_updated', handleStockUpdated);
     window.addEventListener('odelot_product_upserted', handleProductUpserted);
     window.addEventListener('odelot_product_deleted', handleProductDeleted);
+    window.addEventListener('odelot_product_cache_updated', handleCacheUpdated);
 
     return () => {
       window.removeEventListener('odelot_categories_changed', handleCategoriesChange);
       window.removeEventListener('odelot_products_stock_updated', handleStockUpdated);
       window.removeEventListener('odelot_product_upserted', handleProductUpserted);
       window.removeEventListener('odelot_product_deleted', handleProductDeleted);
+      window.removeEventListener('odelot_product_cache_updated', handleCacheUpdated);
     };
-  }, []);
+  }, [selectedCategory, searchQuery, hydratePageImages]);
 
   const handleSaleComplete = (sale: Sale) => {
     setCompletedSale(sale);
@@ -480,7 +561,7 @@ export const PDVPage: React.FC = () => {
               <span className="font-bold text-slate-800 dark:text-slate-100">{activeCategoryName}</span>
               <span className="bg-slate-100 dark:bg-[#1a2846] text-slate-600 dark:text-slate-300 text-[10px] font-bold px-2 py-0.5 rounded-full ml-1">
                 {searchQuery.trim()
-                  ? `${products.length} encontrados`
+                  ? `${searchTotalCount ?? products.length} encontrados`
                   : totalCatalogCount !== null
                   ? `${totalCatalogCount} itens`
                   : `${products.length} itens`}
@@ -574,8 +655,14 @@ export const PDVPage: React.FC = () => {
                       : 'bg-white dark:bg-[#0c1527] border border-slate-200 dark:border-[#16233d] hover:border-slate-300 dark:hover:border-[#22355c] shadow-2xs'
                   }`}
                 >
-                  {/* Left Badge or Photo with Zoom on Click */}
-                  {product.imageUrl ? (
+                  {/* Left Badge or Thumbnail (100x100 Lazy Loaded) with Zoom on Click */}
+                  {Boolean(
+                    (product as CachedProductRecord).hasOmittedImage ||
+                      product.thumbnailUrl ||
+                      product.thumbnailStoragePath ||
+                      product.imageUrl ||
+                      product.imageStoragePath
+                  ) ? (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -585,11 +672,11 @@ export const PDVPage: React.FC = () => {
                       className="relative w-12 h-12 rounded-xl overflow-hidden bg-slate-100 dark:bg-[#111d38] border border-slate-200 dark:border-[#1e3058] shrink-0 hover:border-blue-500 transition-all cursor-zoom-in group active:scale-95 shadow-2xs"
                       title="Clique para ampliar a imagem do produto"
                     >
-                      <img
-                        src={product.imageUrl}
+                      <OptimizedProductImage
+                        {...getProductImageSpec(product, 'thumb')}
                         alt={product.name}
-                        loading="lazy"
                         className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                        fallback={<Package className="w-4 h-4 text-slate-400" />}
                       />
                       <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
                         <ZoomIn className="w-4 h-4 stroke-[2.5]" />
@@ -713,8 +800,14 @@ export const PDVPage: React.FC = () => {
                       : 'bg-white dark:bg-[#0c1527] border border-slate-200 dark:border-[#16233d] shadow-2xs'
                   }`}
                 >
-                  {/* Grid Product Image if available */}
-                  {product.imageUrl && (
+                  {/* Grid Product Thumbnail (100x100 Lazy Loaded) if available */}
+                  {Boolean(
+                    (product as CachedProductRecord).hasOmittedImage ||
+                      product.thumbnailUrl ||
+                      product.thumbnailStoragePath ||
+                      product.imageUrl ||
+                      product.imageStoragePath
+                  ) && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -724,11 +817,11 @@ export const PDVPage: React.FC = () => {
                       className="relative w-full aspect-16/10 mb-2 rounded-xl overflow-hidden bg-slate-100 dark:bg-[#111d38] border border-slate-200 dark:border-[#1e3058] cursor-zoom-in group active:scale-95 transition-transform"
                       title="Clique para ampliar a foto do produto"
                     >
-                      <img
-                        src={product.imageUrl}
+                      <OptimizedProductImage
+                        {...getProductImageSpec(product, 'thumb')}
                         alt={product.name}
-                        loading="lazy"
                         className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                        fallback={<Package className="w-5 h-5 text-slate-400" />}
                       />
                       <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
                         <ZoomIn className="w-4 h-4 stroke-[2.5]" />
@@ -829,8 +922,8 @@ export const PDVPage: React.FC = () => {
           </div>
         )}
 
-        {/* Load More Button when browsing paginated PDV catalog */}
-        {!isLoading && !searchQuery.trim() && hasMore && (
+        {/* Load More Button (50 per batch, works for catalog and search) */}
+        {!isLoading && hasMore && (
           <div className="pt-2 flex justify-center">
             <button
               type="button"
@@ -839,7 +932,7 @@ export const PDVPage: React.FC = () => {
               className="px-4 py-2 rounded-2xl bg-white dark:bg-[#0e172a] border border-slate-200 dark:border-[#1e2f52] text-xs font-bold text-[#2563eb] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-[#152342] flex items-center gap-2 shadow-2xs transition-all cursor-pointer disabled:opacity-60"
             >
               {isLoadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{isLoadingMore ? 'Carregando...' : 'Carregar mais produtos'}</span>
+              <span>{isLoadingMore ? 'Carregando...' : 'Carregar mais 50 produtos'}</span>
             </button>
           </div>
         )}

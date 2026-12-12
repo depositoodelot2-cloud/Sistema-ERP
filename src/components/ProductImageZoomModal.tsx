@@ -10,8 +10,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { getProductImageSpec } from '../lib/storageImageService';
 import { Product } from '../types';
 import { formatCurrency } from '../utils/formatters';
+import { OptimizedProductImage } from './OptimizedProductImage';
 
 export interface ProductImageZoomModalProps {
   isOpen: boolean;
@@ -35,8 +37,11 @@ export const ProductImageZoomModal: React.FC<ProductImageZoomModalProps> = ({
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [addedAnimation, setAddedAnimation] = useState(false);
 
-  // Determine actual image source and details
-  const displayImage = product?.imageUrl || imageSrc;
+  // Determine actual principal image source (400x400) and details
+  const principalSpec = product
+    ? getProductImageSpec(product, 'principal')
+    : { directUrl: imageSrc };
+  const hasDisplayImage = Boolean(principalSpec.directUrl || principalSpec.storagePath || imageSrc);
   const displayName = product?.name || title || 'Produto';
   const displayCode = product?.code ? `#${product.code}` : subtitle;
   const displayPrice = product?.sellPrice !== undefined ? formatCurrency(product.sellPrice) : null;
@@ -61,7 +66,7 @@ export const ProductImageZoomModal: React.FC<ProductImageZoomModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen || !displayImage) return null;
+  if (!isOpen || !hasDisplayImage) return null;
 
   const toggleZoom = () => {
     setZoomLevel((prev) => (prev === 1 ? 1.75 : prev === 1.75 ? 2.5 : 1));
@@ -174,15 +179,24 @@ export const ProductImageZoomModal: React.FC<ProductImageZoomModalProps> = ({
             }}
           />
 
-          <img
-            src={displayImage}
-            alt={displayName}
-            className="transition-transform duration-200 ease-out object-contain max-w-full max-h-[52vh] sm:max-h-[58vh] rounded-xl drop-shadow-md pointer-events-none"
+          <div
+            className="transition-transform duration-200 ease-out flex items-center justify-center max-w-full max-h-[52vh] sm:max-h-[58vh] pointer-events-none"
             style={{
               transform: `scale(${zoomLevel})`,
               transformOrigin: 'center center',
             }}
-          />
+          >
+            <OptimizedProductImage
+              storagePath={principalSpec.storagePath}
+              directUrl={principalSpec.directUrl || imageSrc}
+              imageUpdatedAt={principalSpec.imageUpdatedAt}
+              alt={displayName}
+              eager
+              containerClassName="flex items-center justify-center"
+              className="object-contain max-w-full max-h-[52vh] sm:max-h-[58vh] rounded-xl drop-shadow-md"
+              fallback={<Package className="w-16 h-16 text-slate-500 opacity-50" />}
+            />
+          </div>
 
           {/* Quick hint badge */}
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-white/80 text-[11px] font-medium pointer-events-none opacity-80 group-hover:opacity-100 transition-opacity">

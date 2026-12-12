@@ -17,9 +17,20 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import { collection, getDocs, QueryDocumentSnapshot } from 'firebase/firestore';
+import {
+  collection,
+  documentId,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  QueryDocumentSnapshot,
+  QuerySnapshot,
+  startAfter,
+} from 'firebase/firestore';
 import { BarcodeScannerModal } from '../components/BarcodeScannerModal';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { OptimizedProductImage } from '../components/OptimizedProductImage';
 import { ProductFormModal } from '../components/ProductFormModal';
 import { ProductImageZoomModal } from '../components/ProductImageZoomModal';
 import { StockMovementModal } from '../components/StockMovementModal';
@@ -29,8 +40,16 @@ import {
   clearProductSearchCache,
   fetchProductsCount,
   fetchProductsPage,
-  searchProductsOptimized,
+  searchProductsPaginated,
 } from '../lib/firestoreProductService';
+import {
+  CachedProductRecord,
+  getAllCachedProducts,
+  getLocalCachedProductsCount,
+  hydrateVisibleProductImages,
+  isLocalProductCacheReady,
+} from '../lib/localProductCache';
+import { getProductImageSpec } from '../lib/storageImageService';
 import { Category, Product, StockMovementType } from '../types';
 import { formatCurrency } from '../utils/formatters';
 import {
@@ -41,7 +60,7 @@ import {
 } from '../utils/storage';
 
 const INVENTORY_PAGE_SIZE = 50;
-const SEARCH_DEBOUNCE_MS = 300;
+const SEARCH_DEBOUNCE_MS = 250;
 
 interface InventoryPageProps {
   initialFilter?: 'all' | 'critical';
@@ -64,6 +83,8 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const [lastDoc, setLastDoc] = useState<QueryDocumentSnapshot | null>(null);
   const [hasMore, setHasMore] = useState<boolean>(false);
   const [totalCount, setTotalCount] = useState<number | null>(null);
+  const [searchPageIndex, setSearchPageIndex] = useState<number>(0);
+  const [searchTotalCount, setSearchTotalCount] = useState<number | null>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -92,7 +113,18 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const [movementProduct, setMovementProduct] = useState<Product | null>(null);
   const [movementInitialType, setMovementInitialType] = useState<StockMovementType>('in');
 
-  // Load a specific page (0-based) using limit(50) and startAfter(cursor)
+  const hydratePageImages = useCallback((itemsToHydrate: Product[]) => {
+    void hydrateVisibleProductImages(itemsToHydrate, (imageMap) => {
+      setProducts((prev) =>
+        prev.map((p) => {
+          const img = imageMap.get(p.id);
+          return img ? { ...p, imageUrl: img } : p;
+        })
+      );
+    });
+  }, []);
+
+  // Load a specific page (0-based) of 50 products
   const loadPage = useCallback(
     async (
       targetPageIndex: number,
@@ -123,16 +155,19 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       setLastDoc(pageRes.lastDoc);
       setHasMore(pageRes.hasMore);
       setPageIndex(targetPageIndex);
-      if (countRes !== null) {
+      if (pageRes.totalCount !== undefined) {
+        setTotalCount(pageRes.totalCount);
+      } else if (countRes !== null) {
         setTotalCount(countRes);
       }
       setIsLoading(false);
+      hydratePageImages(pageRes.items);
 
       if (scrollContainerRef.current) {
         scrollContainerRef.current.scrollTop = 0;
       }
     },
-    []
+    [hydratePageImages]
   );
 
   // Reset pagination & load Page 1 whenever category or stockFilter changes (when search is empty)
@@ -141,16 +176,23 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     if (trimmed) return;
 
     lastExecutedSearchRef.current = '';
+    setSearchPageIndex(0);
+    setSearchTotalCount(null);
     setPageCursors([null]);
     loadPage(0, null, selectedCategory, stockFilter, true);
   }, [selectedCategory, stockFilter, search, loadPage]);
 
-  // Debounced search with stale-request cancellation and duplicate-query guard
+  // Reset search page index to 0 when search text/category/filter changes
+  useEffect(() => {
+    setSearchPageIndex(0);
+  }, [search, selectedCategory, stockFilter]);
+
+  // Debounced search with 50-item pagination, stale-request cancellation, and duplicate-query guard
   useEffect(() => {
     const trimmed = search.trim();
     if (!trimmed) return;
 
-    const searchKey = `${selectedCategory}::${stockFilter}::${trimmed}`;
+    const searchKey = `${selectedCategory}::${stockFilter}::${searchPageIndex}::${trimmed}`;
     if (lastExecutedSearchRef.current === searchKey) {
       return;
     }
@@ -161,26 +203,34 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     setHasMore(false);
 
     const timer = window.setTimeout(async () => {
-      const results = await searchProductsOptimized({
+      const res = await searchProductsPaginated({
         queryText: trimmed,
         category: selectedCategory,
         stockFilter,
-        maxResults: INVENTORY_PAGE_SIZE,
+        offset: searchPageIndex * INVENTORY_PAGE_SIZE,
+        pageSize: INVENTORY_PAGE_SIZE,
         isCancelled: () => cancelled || reqId !== requestIdRef.current,
       });
 
       if (cancelled || reqId !== requestIdRef.current) return;
 
       lastExecutedSearchRef.current = searchKey;
-      setProducts(results);
+      setProducts(res.items);
+      setHasMore(res.hasMore);
+      setSearchTotalCount(res.totalMatches);
       setIsLoading(false);
+      hydratePageImages(res.items);
+
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = 0;
+      }
     }, SEARCH_DEBOUNCE_MS);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [search, selectedCategory, stockFilter]);
+  }, [search, selectedCategory, stockFilter, searchPageIndex, hydratePageImages]);
 
   // Listen to targeted single-product & category events (never reloads all 6,577 items)
   useEffect(() => {
@@ -217,29 +267,68 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       setProducts((prev) => prev.filter((p) => p.id !== productId));
     };
 
+    const handleCacheUpdated = () => {
+      clearProductSearchCache();
+      if (isLocalProductCacheReady() && stockFilter === 'all') {
+        setTotalCount(getLocalCachedProductsCount(selectedCategory));
+      }
+      const trimmed = search.trim();
+      if (trimmed) {
+        lastExecutedSearchRef.current = '';
+        void searchProductsPaginated({
+          queryText: trimmed,
+          category: selectedCategory,
+          stockFilter,
+          offset: searchPageIndex * INVENTORY_PAGE_SIZE,
+          pageSize: INVENTORY_PAGE_SIZE,
+        }).then((res) => {
+          setProducts(res.items);
+          setHasMore(res.hasMore);
+          setSearchTotalCount(res.totalMatches);
+          hydratePageImages(res.items);
+        });
+      }
+    };
+
     window.addEventListener('odelot_categories_changed', handleCategoriesChange);
     window.addEventListener('odelot_products_stock_updated', handleStockUpdated);
     window.addEventListener('odelot_product_upserted', handleProductUpserted);
     window.addEventListener('odelot_product_deleted', handleProductDeleted);
+    window.addEventListener('odelot_product_cache_updated', handleCacheUpdated);
 
     return () => {
       window.removeEventListener('odelot_categories_changed', handleCategoriesChange);
       window.removeEventListener('odelot_products_stock_updated', handleStockUpdated);
       window.removeEventListener('odelot_product_upserted', handleProductUpserted);
       window.removeEventListener('odelot_product_deleted', handleProductDeleted);
+      window.removeEventListener('odelot_product_cache_updated', handleCacheUpdated);
     };
-  }, []);
+  }, [selectedCategory, stockFilter, search, searchPageIndex, hydratePageImages]);
 
   const handleNextPage = () => {
-    if (isLoading || !hasMore || !lastDoc) return;
+    if (isLoading || !hasMore) return;
+    if (search.trim()) {
+      setSearchPageIndex((prev) => prev + 1);
+      return;
+    }
     const nextIndex = pageIndex + 1;
+    if (isLocalProductCacheReady()) {
+      loadPage(nextIndex, null, selectedCategory, stockFilter, false);
+      return;
+    }
+    if (!lastDoc) return;
     const nextCursors = [...pageCursors.slice(0, nextIndex), lastDoc];
     setPageCursors(nextCursors);
     loadPage(nextIndex, lastDoc, selectedCategory, stockFilter, false);
   };
 
   const handlePrevPage = () => {
-    if (isLoading || pageIndex <= 0) return;
+    if (isLoading) return;
+    if (search.trim()) {
+      if (searchPageIndex > 0) setSearchPageIndex((prev) => prev - 1);
+      return;
+    }
+    if (pageIndex <= 0) return;
     const prevIndex = pageIndex - 1;
     const prevCursor = pageCursors[prevIndex] ?? null;
     loadPage(prevIndex, prevCursor, selectedCategory, stockFilter, false);
@@ -302,10 +391,27 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     if (isExporting) return;
     setIsExporting(true);
     try {
-      let exportList = getStoredProducts();
+      let exportList = isLocalProductCacheReady()
+        ? getAllCachedProducts()
+        : getStoredProducts();
       if (exportList.length === 0) {
-        const snap = await getDocs(collection(db, COLLECTIONS.PRODUCTS));
-        exportList = snap.docs.map((d) => d.data() as Product);
+        const fetched: Product[] = [];
+        let cursor: QueryDocumentSnapshot | null = null;
+        while (true) {
+          const snap: QuerySnapshot = await getDocs(
+            query(
+              collection(db, COLLECTIONS.PRODUCTS),
+              orderBy(documentId()),
+              ...(cursor ? [startAfter(cursor)] : []),
+              limit(500)
+            )
+          );
+          if (snap.empty) break;
+          snap.forEach((d: QueryDocumentSnapshot) => fetched.push(d.data() as Product));
+          cursor = snap.docs[snap.docs.length - 1];
+          if (snap.docs.length < 500) break;
+        }
+        exportList = fetched;
       }
 
       const headers = ['Código', 'Nome', 'Categoria', 'Cód. Barras', 'Custo', 'Venda', 'Estoque', 'Mínimo', 'Unidade'];
@@ -337,9 +443,11 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   };
 
   const isSearching = Boolean(search.trim());
+  const activePageIndex = isSearching ? searchPageIndex : pageIndex;
+  const activeTotalCount = isSearching ? searchTotalCount : totalCount;
   const totalPagesEstimate =
-    totalCount !== null && stockFilter === 'all'
-      ? Math.max(1, Math.ceil(totalCount / INVENTORY_PAGE_SIZE))
+    activeTotalCount !== null && (isSearching || stockFilter === 'all' || isLocalProductCacheReady())
+      ? Math.max(1, Math.ceil(activeTotalCount / INVENTORY_PAGE_SIZE))
       : null;
 
   return (
@@ -550,19 +658,25 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                 >
                   {/* Top Info Row */}
                   <div className="flex items-start gap-2.5">
-                    {/* Photo with Click to Zoom or placeholder */}
-                    {product.imageUrl ? (
+                    {/* Thumbnail (100x100 Lazy Loaded) with Click to Zoom or placeholder */}
+                    {Boolean(
+                      (product as CachedProductRecord).hasOmittedImage ||
+                        product.thumbnailUrl ||
+                        product.thumbnailStoragePath ||
+                        product.imageUrl ||
+                        product.imageStoragePath
+                    ) ? (
                       <button
                         type="button"
                         onClick={() => setZoomedProduct(product)}
                         className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-slate-200/80 dark:border-[#1e3056] group cursor-zoom-in active:scale-95 hover:border-blue-500 transition-all shadow-2xs"
                         title="Clique para ampliar a imagem do produto"
                       >
-                        <img
-                          src={product.imageUrl}
+                        <OptimizedProductImage
+                          {...getProductImageSpec(product, 'thumb')}
                           alt={product.name}
-                          loading="lazy"
                           className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                          fallback={<Package className="w-4 h-4 text-slate-400" />}
                         />
                         <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
                           <ZoomIn className="w-4 h-4 stroke-[2.5]" />
@@ -680,13 +794,13 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
               );
             })}
 
-            {/* Pagination Controls (50 products per page) */}
-            {!isSearching && (pageIndex > 0 || hasMore) && (
+            {/* Pagination Controls (50 products per page, catalog & search) */}
+            {(activePageIndex > 0 || hasMore) && (
               <div className="pt-2 flex items-center justify-between gap-2 bg-white dark:bg-[#0e172a] border border-slate-200 dark:border-[#1a2846] rounded-2xl px-3 py-2 shadow-2xs">
                 <button
                   type="button"
                   onClick={handlePrevPage}
-                  disabled={pageIndex === 0 || isLoading}
+                  disabled={activePageIndex === 0 || isLoading}
                   className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#1e2f52] text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#152342] disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -695,12 +809,12 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
                 <div className="text-center">
                   <span className="text-xs font-black text-slate-800 dark:text-white block">
-                    Página {pageIndex + 1}
+                    Página {activePageIndex + 1}
                     {totalPagesEstimate !== null ? ` de ${totalPagesEstimate}` : ''}
                   </span>
                   <span className="text-[10px] text-slate-400 font-medium">
                     {products.length} exibidos
-                    {totalCount !== null && stockFilter === 'all' ? ` • ${totalCount} total` : ''}
+                    {activeTotalCount !== null ? ` • ${activeTotalCount} total` : ''}
                   </span>
                 </div>
 

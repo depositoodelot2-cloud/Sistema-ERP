@@ -1,0 +1,52 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Bloqueio padrão para qualquer caminho fora da estrutura autorizada
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Imagens de produtos isoladas por empresa:
+    // /empresas/{empresaId}/produtos/{produtoId}/thumb.webp
+    // /empresas/{empresaId}/produtos/{produtoId}/principal.webp
+    match /empresas/{empresaId}/produtos/{produtoId}/{fileName} {
+
+      function isAuthenticatedCompanyMember() {
+        return request.auth != null
+          && request.auth.token.empresaId is string
+          && request.auth.token.empresaId == empresaId;
+      }
+
+      function isAllowedProductImageName() {
+        return fileName == 'thumb.webp' || fileName == 'principal.webp';
+      }
+
+      function isValidWebpUpload() {
+        return request.resource != null
+          && request.resource.contentType == 'image/webp'
+          && (
+            (fileName == 'thumb.webp'
+              && request.resource.size > 0
+              && request.resource.size <= 50 * 1024)
+            ||
+            (fileName == 'principal.webp'
+              && request.resource.size > 0
+              && request.resource.size <= 150 * 1024)
+          );
+      }
+
+      allow read: if isAuthenticatedCompanyMember()
+        && isAllowedProductImageName();
+
+      allow create, update: if isAuthenticatedCompanyMember()
+        && isAllowedProductImageName()
+        && isValidWebpUpload();
+
+      allow delete: if isAuthenticatedCompanyMember()
+        && isAllowedProductImageName()
+        && request.auth.token.role in ['admin', 'manager'];
+    }
+  }
+}

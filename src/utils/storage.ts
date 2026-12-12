@@ -6,6 +6,13 @@ import {
   saveProductToFirestore,
   saveSettingsToFirestore,
 } from '../lib/firestoreSync';
+import {
+  getAllCachedProducts,
+  isLocalProductCacheReady,
+  removeProductFromLocalCache,
+  updateStocksInLocalCache,
+  upsertProductInLocalCache,
+} from '../lib/localProductCache';
 import { safeGetItem, safeRemoveItem, safeSetItem } from './safeStorage';
 
 export const STORAGE_KEYS = {
@@ -84,21 +91,33 @@ const DEFAULT_CUSTOMERS: Customer[] = [
 
 // Clean initial products array (0 mock products)
 const DEFAULT_PRODUCTS: Product[] = [];
+let productsMemoryCache: Product[] | null = null;
 
 export const getStoredProducts = (): Product[] => {
+  if (isLocalProductCacheReady()) {
+    return getAllCachedProducts();
+  }
+  if (productsMemoryCache !== null) {
+    return productsMemoryCache;
+  }
   const data = safeGetItem(STORAGE_KEYS.PRODUCTS);
   if (!data) {
+    productsMemoryCache = DEFAULT_PRODUCTS;
     safeSetItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(DEFAULT_PRODUCTS));
     return DEFAULT_PRODUCTS;
   }
   try {
-    return JSON.parse(data);
+    const parsed = JSON.parse(data) as Product[];
+    productsMemoryCache = Array.isArray(parsed) ? parsed : DEFAULT_PRODUCTS;
+    return productsMemoryCache;
   } catch {
+    productsMemoryCache = DEFAULT_PRODUCTS;
     return DEFAULT_PRODUCTS;
   }
 };
 
 export const saveStoredProducts = (products: Product[]) => {
+  productsMemoryCache = products;
   safeSetItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
   window.dispatchEvent(new Event('odelot_products_changed'));
   batchSyncAllToFirestore({ products }).catch((e) => console.warn('Firestore sync products:', e));
@@ -108,13 +127,17 @@ export const saveStoredProducts = (products: Product[]) => {
  * Saves or updates a SINGLE product in local cache and Firestore without syncing all 6,577 documents.
  */
 export const saveSingleProductLocalAndCloud = (product: Product) => {
-  const current = getStoredProducts();
-  const idx = current.findIndex((p) => p.id === product.id);
-  const updated =
-    idx >= 0
-      ? current.map((p) => (p.id === product.id ? product : p))
-      : [product, ...current];
-  safeSetItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(updated));
+  upsertProductInLocalCache(product);
+  if (productsMemoryCache !== null) {
+    const idx = productsMemoryCache.findIndex((p) => p.id === product.id);
+    productsMemoryCache =
+      idx >= 0
+        ? productsMemoryCache.map((p) => (p.id === product.id ? product : p))
+        : [product, ...productsMemoryCache];
+    if (productsMemoryCache.length <= 200) {
+      safeSetItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(productsMemoryCache));
+    }
+  }
   window.dispatchEvent(new CustomEvent('odelot_product_upserted', { detail: product }));
   saveProductToFirestore(product).catch((e) => console.warn('Firestore save product:', e));
 };
@@ -123,9 +146,13 @@ export const saveSingleProductLocalAndCloud = (product: Product) => {
  * Deletes a SINGLE product from local cache and Firestore without touching other documents.
  */
 export const deleteSingleProductLocalAndCloud = (productId: string) => {
-  const current = getStoredProducts();
-  const updated = current.filter((p) => p.id !== productId);
-  safeSetItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(updated));
+  removeProductFromLocalCache(productId);
+  if (productsMemoryCache !== null) {
+    productsMemoryCache = productsMemoryCache.filter((p) => p.id !== productId);
+    if (productsMemoryCache.length <= 200) {
+      safeSetItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(productsMemoryCache));
+    }
+  }
   window.dispatchEvent(new CustomEvent('odelot_product_deleted', { detail: productId }));
   deleteProductFromFirestore(productId).catch((e) => console.warn('Firestore delete product:', e));
 };
@@ -137,11 +164,11 @@ export const updateProductStocksLocalAndCloud = (
   updates: Array<{ id: string; stock: number; updatedAt: string }>
 ) => {
   if (updates.length === 0) return;
+  updateStocksInLocalCache(updates);
   const updateMap = new Map(updates.map((u) => [u.id, u]));
-  const current = getStoredProducts();
-  if (current.length > 0) {
+  if (productsMemoryCache !== null && productsMemoryCache.length > 0) {
     let changed = false;
-    const updated = current.map((p) => {
+    const updated = productsMemoryCache.map((p) => {
       const upd = updateMap.get(p.id);
       if (upd) {
         changed = true;
@@ -150,7 +177,10 @@ export const updateProductStocksLocalAndCloud = (
       return p;
     });
     if (changed) {
-      safeSetItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(updated));
+      productsMemoryCache = updated;
+      if (updated.length <= 200) {
+        safeSetItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(updated));
+      }
     }
   }
   window.dispatchEvent(new CustomEvent('odelot_products_stock_updated', { detail: updates }));

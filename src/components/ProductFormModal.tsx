@@ -14,10 +14,13 @@ import { Category, Product, StockMovementType, UnitType } from '../types';
 import { getStoredCategories, saveStoredCategories } from '../utils/storage';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
 import { CameraCaptureModal } from './CameraCaptureModal';
+import { OptimizedProductImage } from './OptimizedProductImage';
 import { ProductImageZoomModal } from './ProductImageZoomModal';
 import { StockMovementModal } from './StockMovementModal';
 import { formatCapitalizeWords, formatCurrency, formatTitleCase } from '../utils/formatters';
 import { playScannerBeep, validateBarcode } from '../utils/barcodeValidator';
+import { ProcessedProductImages, processProductImageSource } from '../utils/imageProcessor';
+import { getProductImageSpec } from '../lib/storageImageService';
 
 interface ProductFormModalProps {
   isOpen: boolean;
@@ -56,13 +59,25 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [minStock, setMinStock] = useState<number>(initialProduct ? initialProduct.minStock : 0);
   const [unit, setUnit] = useState<UnitType>(initialProduct?.unit || 'un');
   const [imageUrl, setImageUrl] = useState(initialProduct?.imageUrl || '');
+  const [pendingImages, setPendingImages] = useState<ProcessedProductImages | null>(null);
+  const [pendingPreviewUrl, setPendingPreviewUrl] = useState<string>('');
+  const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [showImageZoom, setShowImageZoom] = useState(false);
   const [showStockMovementModal, setShowStockMovementModal] = useState(false);
   const [movementInitialType, setMovementInitialType] = useState<StockMovementType>('in');
 
+  const revokePendingPreview = (url: string) => {
+    if (url && url.startsWith('blob:')) {
+      URL.revokeObjectURL(url);
+    }
+  };
+
   // Reset form when modal opens or initialProduct changes
   useEffect(() => {
     if (isOpen) {
+      revokePendingPreview(pendingPreviewUrl);
+      setPendingImages(null);
+      setPendingPreviewUrl('');
       if (initialProduct) {
         setCode(initialProduct.code || Math.floor(10000 + Math.random() * 90000).toString());
         setBarcode(initialProduct.barcode || '');
@@ -103,43 +118,28 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const processSelectedImage = async (source: File | string) => {
+    setError('');
+    setIsProcessingImage(true);
+    try {
+      const processed = await processProductImageSource(source);
+      revokePendingPreview(pendingPreviewUrl);
+      const previewUrl = URL.createObjectURL(processed.principalBlob);
+      setPendingImages(processed);
+      setPendingPreviewUrl(previewUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao processar a imagem.');
+    } finally {
+      setIsProcessingImage(false);
+    }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const rawUrl = event.target?.result as string;
-        if (!rawUrl) return;
-        const img = new Image();
-        img.onload = () => {
-          const maxDim = 500;
-          let width = img.width;
-          let height = img.height;
-          if (width > maxDim || height > maxDim) {
-            if (width > height) {
-              height = Math.round((height * maxDim) / width);
-              width = maxDim;
-            } else {
-              width = Math.round((width * maxDim) / height);
-              height = maxDim;
-            }
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, width, height);
-            setImageUrl(canvas.toDataURL('image/jpeg', 0.75));
-          } else {
-            setImageUrl(rawUrl);
-          }
-        };
-        img.onerror = () => setImageUrl(rawUrl);
-        img.src = rawUrl;
-      };
-      reader.readAsDataURL(file);
+      await processSelectedImage(file);
     }
+    e.target.value = '';
   };
 
   const handleCreateCategory = (e: React.FormEvent) => {
@@ -206,6 +206,24 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       return;
     }
 
+    const trimmedUrl = imageUrl.trim();
+    if (trimmedUrl.startsWith('data:')) {
+      setError(
+        'Por segurança e desempenho, imagens Base64/Data URL não devem ser salvas no Firestore. Aguarde a ativação do Firebase Storage autenticado ou informe uma URL externa.'
+      );
+      return;
+    }
+
+    if (pendingImages) {
+      setError(
+        'Imagem convertida para WebP com sucesso (miniatura + principal), mas o envio autenticado ao Firebase Storage aguarda sua aprovação do plano de autenticação por PIN + empresaId.'
+      );
+      return;
+    }
+
+    const unchangedImage =
+      trimmedUrl === (initialProduct?.imageUrl || '') && initialProduct;
+
     onSave({
       code: code.trim().replace(/^#/, ''),
       barcode: barcode.trim(),
@@ -217,7 +235,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       stock: Math.max(0, stock),
       minStock: Math.max(0, minStock),
       unit,
-      imageUrl: imageUrl.trim() || undefined,
+      imageUrl: trimmedUrl || undefined,
+      thumbnailUrl: unchangedImage ? initialProduct?.thumbnailUrl : undefined,
+      imageStoragePath: unchangedImage ? initialProduct?.imageStoragePath : undefined,
+      thumbnailStoragePath: unchangedImage ? initialProduct?.thumbnailStoragePath : undefined,
+      imageUpdatedAt: unchangedImage ? initialProduct?.imageUpdatedAt : undefined,
     });
 
     onClose();
@@ -267,67 +289,119 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             )}
 
             {/* ========================================================
-                2. IMAGE CONTROLS ROW: Preview, Camera, Upload, Link URL
+                2. IMAGE CONTROLS ROW: Principal Preview, Camera, Upload, Link URL
                ======================================================== */}
-            <div className="flex items-center gap-2">
-              {/* Preview with Click to Zoom / Default placeholder */}
-              {imageUrl ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                {/* Preview with Click to Zoom / Default placeholder */}
+                {Boolean(
+                  pendingPreviewUrl ||
+                    imageUrl ||
+                    initialProduct?.imageStoragePath ||
+                    initialProduct?.thumbnailStoragePath
+                ) ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowImageZoom(true)}
+                    className="relative w-12 h-12 rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-[#f0f4ff] dark:bg-blue-950/40 flex items-center justify-center overflow-hidden shrink-0 cursor-zoom-in group active:scale-95 transition-all shadow-2xs"
+                    title="Clique para ampliar a imagem do produto"
+                  >
+                    {pendingPreviewUrl ? (
+                      <img
+                        src={pendingPreviewUrl}
+                        alt="Preview WebP"
+                        className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                      />
+                    ) : (
+                      <OptimizedProductImage
+                        {...getProductImageSpec(
+                          {
+                            ...initialProduct,
+                            imageUrl: imageUrl || initialProduct?.imageUrl,
+                          },
+                          'principal'
+                        )}
+                        alt={name || 'Preview'}
+                        eager
+                        className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                        fallback={<Camera className="w-5 h-5 text-blue-400" />}
+                      />
+                    )}
+                    <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
+                      <ZoomIn className="w-4 h-4 stroke-[2.5]" />
+                    </div>
+                  </button>
+                ) : (
+                  <div className="w-12 h-12 rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-[#f0f4ff] dark:bg-blue-950/40 flex items-center justify-center overflow-hidden shrink-0">
+                    <Camera className="w-5 h-5 text-blue-400 dark:text-blue-400" />
+                  </div>
+                )}
+
+                {/* Camera Button (Orange) */}
                 <button
                   type="button"
-                  onClick={() => setShowImageZoom(true)}
-                  className="relative w-12 h-12 rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-[#f0f4ff] dark:bg-blue-950/40 flex items-center justify-center overflow-hidden shrink-0 cursor-zoom-in group active:scale-95 transition-all shadow-2xs"
-                  title="Clique para ampliar a imagem do produto"
+                  onClick={() => setShowCameraCapture(true)}
+                  disabled={isProcessingImage}
+                  className="w-12 h-12 rounded-2xl bg-[#ff5500] hover:bg-[#ea4e00] disabled:opacity-50 text-white flex items-center justify-center shadow-xs transition-colors shrink-0"
+                  title="Tirar foto com câmera"
                 >
-                  <img
-                    src={imageUrl}
-                    alt="Preview"
-                    className="w-full h-full object-cover transition-transform group-hover:scale-105"
-                  />
-                  <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
-                    <ZoomIn className="w-4 h-4 stroke-[2.5]" />
-                  </div>
+                  <Camera className="w-5 h-5 stroke-[2.2]" />
                 </button>
-              ) : (
-                <div className="w-12 h-12 rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-[#f0f4ff] dark:bg-blue-950/40 flex items-center justify-center overflow-hidden shrink-0">
-                  <Camera className="w-5 h-5 text-blue-400 dark:text-blue-400" />
+
+                {/* Upload from file button */}
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isProcessingImage}
+                  className="w-12 h-12 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-600 dark:text-slate-200 flex items-center justify-center shadow-2xs transition-colors shrink-0"
+                  title="Enviar arquivo de imagem"
+                >
+                  <Upload className="w-5 h-5 stroke-[2]" />
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif"
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
+
+                {/* Image URL Input */}
+                <input
+                  type="text"
+                  value={imageUrl}
+                  onChange={(e) => {
+                    revokePendingPreview(pendingPreviewUrl);
+                    setPendingImages(null);
+                    setPendingPreviewUrl('');
+                    setImageUrl(e.target.value);
+                  }}
+                  placeholder="Link da imagem (URL)..."
+                  className="flex-1 min-w-0 px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#2563eb] shadow-2xs"
+                />
+              </div>
+
+              {pendingImages && (
+                <div className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 text-[11px] text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-2">
+                  <span>
+                    WebP otimizado: Thumb {pendingImages.thumbWidth}×{pendingImages.thumbHeight} (
+                    {(pendingImages.thumbBytes / 1024).toFixed(1)} KB) • Principal{' '}
+                    {pendingImages.principalWidth}×{pendingImages.principalHeight} (
+                    {(pendingImages.principalBytes / 1024).toFixed(1)} KB)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      revokePendingPreview(pendingPreviewUrl);
+                      setPendingImages(null);
+                      setPendingPreviewUrl('');
+                    }}
+                    className="font-bold underline shrink-0"
+                  >
+                    Limpar
+                  </button>
                 </div>
               )}
-
-              {/* Camera Button (Orange) */}
-              <button
-                type="button"
-                onClick={() => setShowCameraCapture(true)}
-                className="w-12 h-12 rounded-2xl bg-[#ff5500] hover:bg-[#ea4e00] text-white flex items-center justify-center shadow-xs transition-colors shrink-0"
-                title="Tirar foto com câmera"
-              >
-                <Camera className="w-5 h-5 stroke-[2.2]" />
-              </button>
-
-              {/* Upload from file button */}
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="w-12 h-12 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 flex items-center justify-center shadow-2xs transition-colors shrink-0"
-                title="Enviar arquivo de imagem"
-              >
-                <Upload className="w-5 h-5 stroke-[2]" />
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleFileUpload}
-                className="hidden"
-              />
-
-              {/* Image URL Input */}
-              <input
-                type="text"
-                value={imageUrl}
-                onChange={(e) => setImageUrl(e.target.value)}
-                placeholder="Link da imagem (URL)..."
-                className="flex-1 min-w-0 px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#2563eb] shadow-2xs"
-              />
             </div>
 
             {/* ========================================================
@@ -713,7 +787,12 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       <CameraCaptureModal
         isOpen={showCameraCapture}
         onClose={() => setShowCameraCapture(false)}
-        onCapture={(img) => setImageUrl(img)}
+        onCapture={async (_previewUrl, rawBlob) => {
+          if (rawBlob) {
+            const file = new File([rawBlob], 'camera-capture.webp', { type: 'image/webp' });
+            await processSelectedImage(file);
+          }
+        }}
       />
 
       {/* Barcode Scanner Modal */}
@@ -729,7 +808,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       <ProductImageZoomModal
         isOpen={showImageZoom}
         onClose={() => setShowImageZoom(false)}
-        imageSrc={imageUrl}
+        product={pendingPreviewUrl ? null : initialProduct}
+        imageSrc={pendingPreviewUrl || imageUrl}
         title={name || 'Foto do Produto'}
         subtitle={code ? `#${code}` : undefined}
       />

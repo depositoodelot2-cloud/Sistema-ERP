@@ -55,11 +55,17 @@ export const DashboardPage: React.FC<{ onNavigateToInventory?: (filter?: 'all' |
 
     window.addEventListener('odelot_sales_changed', handleSales);
     window.addEventListener('odelot_products_changed', handleProducts);
+    window.addEventListener('odelot_product_cache_updated', handleProducts);
+    window.addEventListener('odelot_product_upserted', handleProducts);
+    window.addEventListener('odelot_product_deleted', handleProducts);
     window.addEventListener('odelot_categories_changed', handleCategories);
 
     return () => {
       window.removeEventListener('odelot_sales_changed', handleSales);
       window.removeEventListener('odelot_products_changed', handleProducts);
+      window.removeEventListener('odelot_product_cache_updated', handleProducts);
+      window.removeEventListener('odelot_product_upserted', handleProducts);
+      window.removeEventListener('odelot_product_deleted', handleProducts);
       window.removeEventListener('odelot_categories_changed', handleCategories);
     };
   }, []);
