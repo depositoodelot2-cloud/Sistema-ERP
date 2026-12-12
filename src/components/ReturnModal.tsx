@@ -3,7 +3,11 @@ import { AlertCircle, CheckCircle2, RotateCcw, X } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { ReturnRecord, Sale } from '../types';
 import { formatCurrency } from '../utils/formatters';
-import { getStoredProducts, getStoredReturns, getStoredSales, saveStoredProducts, saveStoredReturns, saveStoredSales } from '../utils/storage';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
+import { COLLECTIONS } from '../lib/firestoreSync';
+import { clearProductSearchCache } from '../lib/firestoreProductService';
+import { getStoredProducts, getStoredReturns, getStoredSales, saveStoredReturns, saveStoredSales, updateProductStocksLocalAndCloud } from '../utils/storage';
 
 interface ReturnModalProps {
   sale: Sale | null;
@@ -56,7 +60,7 @@ export const ReturnModal: React.FC<ReturnModalProps> = ({
     return sum;
   }, 0);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (Object.keys(selectedItems).length === 0) {
       setError('Selecione pelo menos um item para devolução.');
@@ -90,21 +94,38 @@ export const ReturnModal: React.FC<ReturnModalProps> = ({
     const returns = getStoredReturns();
     saveStoredReturns([returnRecord, ...returns]);
 
-    // Restock items in inventory if checked
+    // Restock ONLY the returned items in inventory if checked
     if (restock) {
-      const products = getStoredProducts();
-      const updatedProducts = products.map((p) => {
-        const returnedQty = selectedItems[p.id];
-        if (returnedQty) {
-          return {
-            ...p,
-            stock: p.stock + returnedQty,
-            updatedAt: new Date().toISOString(),
-          };
+      const now = new Date().toISOString();
+      const cachedMap = new Map(getStoredProducts().map((p) => [p.id, p]));
+      const stockUpdates: Array<{ id: string; stock: number; updatedAt: string }> = [];
+
+      for (const [pId, returnedQty] of Object.entries(selectedItems)) {
+        if (!returnedQty) continue;
+        let currentStock = cachedMap.get(pId)?.stock;
+        if (currentStock === undefined) {
+          try {
+            const snap = await getDoc(doc(db, COLLECTIONS.PRODUCTS, pId));
+            if (snap.exists()) {
+              currentStock = Number(snap.data()?.stock ?? 0);
+            }
+          } catch {
+            // ignore offline single lookup
+          }
         }
-        return p;
-      });
-      saveStoredProducts(updatedProducts);
+        if (currentStock !== undefined) {
+          stockUpdates.push({
+            id: pId,
+            stock: Math.round((currentStock + returnedQty) * 1000) / 1000,
+            updatedAt: now,
+          });
+        }
+      }
+
+      if (stockUpdates.length > 0) {
+        updateProductStocksLocalAndCloud(stockUpdates);
+        clearProductSearchCache();
+      }
     }
 
     // Mark sale as refunded if all items returned

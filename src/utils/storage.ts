@@ -1,5 +1,11 @@
 import { Category, Customer, Operator, Product, Quote, ReturnRecord, Sale, StockMovement, StoreSettings } from '../types';
-import { batchSyncAllToFirestore, saveSettingsToFirestore } from '../lib/firestoreSync';
+import {
+  batchSyncAllToFirestore,
+  batchUpdateProductStocksInFirestore,
+  deleteProductFromFirestore,
+  saveProductToFirestore,
+  saveSettingsToFirestore,
+} from '../lib/firestoreSync';
 import { safeGetItem, safeRemoveItem, safeSetItem } from './safeStorage';
 
 export const STORAGE_KEYS = {
@@ -98,6 +104,61 @@ export const saveStoredProducts = (products: Product[]) => {
   batchSyncAllToFirestore({ products }).catch((e) => console.warn('Firestore sync products:', e));
 };
 
+/**
+ * Saves or updates a SINGLE product in local cache and Firestore without syncing all 6,577 documents.
+ */
+export const saveSingleProductLocalAndCloud = (product: Product) => {
+  const current = getStoredProducts();
+  const idx = current.findIndex((p) => p.id === product.id);
+  const updated =
+    idx >= 0
+      ? current.map((p) => (p.id === product.id ? product : p))
+      : [product, ...current];
+  safeSetItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(updated));
+  window.dispatchEvent(new CustomEvent('odelot_product_upserted', { detail: product }));
+  saveProductToFirestore(product).catch((e) => console.warn('Firestore save product:', e));
+};
+
+/**
+ * Deletes a SINGLE product from local cache and Firestore without touching other documents.
+ */
+export const deleteSingleProductLocalAndCloud = (productId: string) => {
+  const current = getStoredProducts();
+  const updated = current.filter((p) => p.id !== productId);
+  safeSetItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(updated));
+  window.dispatchEvent(new CustomEvent('odelot_product_deleted', { detail: productId }));
+  deleteProductFromFirestore(productId).catch((e) => console.warn('Firestore delete product:', e));
+};
+
+/**
+ * Updates stock on ONLY the specified products in local cache and Firestore.
+ */
+export const updateProductStocksLocalAndCloud = (
+  updates: Array<{ id: string; stock: number; updatedAt: string }>
+) => {
+  if (updates.length === 0) return;
+  const updateMap = new Map(updates.map((u) => [u.id, u]));
+  const current = getStoredProducts();
+  if (current.length > 0) {
+    let changed = false;
+    const updated = current.map((p) => {
+      const upd = updateMap.get(p.id);
+      if (upd) {
+        changed = true;
+        return { ...p, stock: upd.stock, updatedAt: upd.updatedAt };
+      }
+      return p;
+    });
+    if (changed) {
+      safeSetItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(updated));
+    }
+  }
+  window.dispatchEvent(new CustomEvent('odelot_products_stock_updated', { detail: updates }));
+  batchUpdateProductStocksInFirestore(updates).catch((e) =>
+    console.warn('Firestore stock update:', e)
+  );
+};
+
 export const getStoredCategories = (): Category[] => {
   const data = safeGetItem(STORAGE_KEYS.CATEGORIES);
   if (!data) {
@@ -135,25 +196,33 @@ export const saveStoredSales = (sales: Sale[]) => {
   batchSyncAllToFirestore({ sales }).catch((e) => console.warn('Firestore sync sales:', e));
 };
 
-export const addSaleRecord = (sale: Sale) => {
+export const addSaleRecord = (sale: Sale, productStocks?: Map<string, number>) => {
   const currentSales = getStoredSales();
   const updated = [sale, ...currentSales];
   saveStoredSales(updated);
 
-  // Decrement inventory
-  const products = getStoredProducts();
-  const updatedProducts = products.map((p) => {
-    const soldItem = sale.items.find((item) => item.productId === p.id);
-    if (soldItem) {
-      return {
-        ...p,
-        stock: Math.max(0, p.stock - soldItem.quantity),
-        updatedAt: new Date().toISOString(),
-      };
+  // Decrement inventory ONLY for the items sold (never rewrites 6,577 products)
+  const now = new Date().toISOString();
+  const cachedProducts = getStoredProducts();
+  const cachedMap = new Map(cachedProducts.map((p) => [p.id, p]));
+
+  const stockUpdates: Array<{ id: string; stock: number; updatedAt: string }> = [];
+  for (const soldItem of sale.items) {
+    const knownStock =
+      productStocks?.get(soldItem.productId) ??
+      cachedMap.get(soldItem.productId)?.stock;
+    if (knownStock !== undefined) {
+      stockUpdates.push({
+        id: soldItem.productId,
+        stock: Math.max(0, Math.round((knownStock - soldItem.quantity) * 1000) / 1000),
+        updatedAt: now,
+      });
     }
-    return p;
-  });
-  saveStoredProducts(updatedProducts);
+  }
+
+  if (stockUpdates.length > 0) {
+    updateProductStocksLocalAndCloud(stockUpdates);
+  }
 
   if (sale.customerId) {
     const customers = getStoredCustomers();

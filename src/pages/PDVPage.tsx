@@ -1,18 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Barcode,
   ChevronDown,
   Layers,
   LayoutGrid,
   List,
+  Loader2,
   Minus,
   Package,
   Plus,
   Search,
-  ShoppingCart,
   X,
   ZoomIn,
 } from 'lucide-react';
+import { QueryDocumentSnapshot } from 'firebase/firestore';
 import { BarcodeScannerModal } from '../components/BarcodeScannerModal';
 import { CartDrawerModal } from '../components/CartDrawerModal';
 import { CheckoutModal } from '../components/CheckoutModal';
@@ -22,18 +23,37 @@ import { ReceiptModal } from '../components/ReceiptModal';
 import { ReturnModal } from '../components/ReturnModal';
 import { SelectSaleForReturnModal } from '../components/SelectSaleForReturnModal';
 import { useCart } from '../hooks/useCart';
+import {
+  clearProductSearchCache,
+  fetchProductsCount,
+  fetchProductsPage,
+  findProductByBarcodeOrCode,
+  searchProductsOptimized,
+} from '../lib/firestoreProductService';
 import { Category, Product, Sale } from '../types';
 import { formatCurrency, formatNumber } from '../utils/formatters';
-import { filterAndRankProducts } from '../utils/semanticSearch';
-import { getStoredCategories, getStoredProducts } from '../utils/storage';
+import { getStoredCategories } from '../utils/storage';
+
+const PDV_PAGE_SIZE = 40;
+const SEARCH_DEBOUNCE_MS = 300;
 
 export const PDVPage: React.FC = () => {
-  const [products, setProducts] = useState<Product[]>(getStoredProducts);
+  const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>(getStoredCategories);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+
+  // Pagination & Loading state (never loads all 6,577 products on open)
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+  const [hasMore, setHasMore] = useState<boolean>(false);
+  const [lastDoc, setLastDoc] = useState<QueryDocumentSnapshot | null>(null);
+  const [totalCatalogCount, setTotalCatalogCount] = useState<number | null>(null);
+
+  const listRequestIdRef = useRef<number>(0);
+  const lastExecutedSearchRef = useRef<string>('');
 
   const {
     items,
@@ -76,6 +96,145 @@ export const PDVPage: React.FC = () => {
     setEditingQtyProductId(null);
   };
 
+  // Load lightweight first page when category changes (when search is empty)
+  const loadInitialCategoryPage = useCallback(async (category: string) => {
+    const reqId = ++listRequestIdRef.current;
+    setIsLoading(true);
+    setHasMore(false);
+    setLastDoc(null);
+
+    const [pageRes, countRes] = await Promise.all([
+      fetchProductsPage({
+        pageSize: PDV_PAGE_SIZE,
+        category,
+        stockFilter: 'all',
+        afterDoc: null,
+        localOffset: 0,
+      }),
+      fetchProductsCount(category),
+    ]);
+
+    if (reqId !== listRequestIdRef.current) return;
+
+    setProducts(pageRes.items);
+    setLastDoc(pageRes.lastDoc);
+    setHasMore(pageRes.hasMore);
+    if (countRes !== null) {
+      setTotalCatalogCount(countRes);
+    }
+    setIsLoading(false);
+  }, []);
+
+  const handleLoadMore = async () => {
+    if (isLoadingMore || !hasMore || searchQuery.trim()) return;
+    setIsLoadingMore(true);
+    const reqId = listRequestIdRef.current;
+
+    const pageRes = await fetchProductsPage({
+      pageSize: PDV_PAGE_SIZE,
+      category: selectedCategory,
+      stockFilter: 'all',
+      afterDoc: lastDoc,
+      localOffset: products.length,
+    });
+
+    if (reqId !== listRequestIdRef.current) return;
+
+    setProducts((prev) => {
+      const existingIds = new Set(prev.map((p) => p.id));
+      const fresh = pageRes.items.filter((p) => !existingIds.has(p.id));
+      return [...prev, ...fresh];
+    });
+    setLastDoc(pageRes.lastDoc);
+    setHasMore(pageRes.hasMore);
+    setIsLoadingMore(false);
+  };
+
+  // Debounced search & category loading with stale-request cancellation
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    const searchKey = `${selectedCategory}::${trimmed}`;
+
+    if (!trimmed) {
+      lastExecutedSearchRef.current = '';
+      loadInitialCategoryPage(selectedCategory);
+      return;
+    }
+
+    if (lastExecutedSearchRef.current === searchKey) {
+      return;
+    }
+
+    const reqId = ++listRequestIdRef.current;
+    let cancelled = false;
+    setIsLoading(true);
+    setHasMore(false);
+
+    const timer = window.setTimeout(async () => {
+      const results = await searchProductsOptimized({
+        queryText: trimmed,
+        category: selectedCategory,
+        maxResults: 50,
+        isCancelled: () => cancelled || reqId !== listRequestIdRef.current,
+      });
+
+      if (cancelled || reqId !== listRequestIdRef.current) return;
+
+      lastExecutedSearchRef.current = searchKey;
+      setProducts(results);
+      setIsLoading(false);
+    }, SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery, selectedCategory, loadInitialCategoryPage]);
+
+  // Barcode scan handler (prioritizes exact lookup in Firestore without loading catalog)
+  const handleBarcodeScanned = useCallback(
+    async (scannedCode: string) => {
+      const clean = scannedCode.trim();
+      if (!clean) return;
+      const cleanNoHash = clean.replace(/^#/, '');
+
+      // Fast check on currently rendered items first (0ms)
+      let product =
+        products.find(
+          (p) =>
+            p.barcode === clean ||
+            p.barcode === cleanNoHash ||
+            p.code === clean ||
+            p.code === cleanNoHash
+        ) || null;
+
+      if (!product) {
+        product = await findProductByBarcodeOrCode(clean);
+      }
+
+      if (product) {
+        if (product.stock <= 0) {
+          setScanAlert(`Atenção: "${product.name}" sem estoque.`);
+        } else {
+          addItem(product, 1);
+          setScanAlert(`Adicionado: ${product.name}`);
+        }
+      } else {
+        setScanAlert(`Código "${clean}" não encontrado.`);
+      }
+
+      window.setTimeout(() => {
+        setScanAlert(null);
+      }, 3000);
+    },
+    [products, addItem]
+  );
+
+  const handleBarcodeRef = useRef(handleBarcodeScanned);
+  useEffect(() => {
+    handleBarcodeRef.current = handleBarcodeScanned;
+  }, [handleBarcodeScanned]);
+
   // Hardware barcode scanner listener (USB/Bluetooth scanners send keystrokes and Enter)
   useEffect(() => {
     let buffer = '';
@@ -95,7 +254,7 @@ export const PDVPage: React.FC = () => {
 
       if (e.key === 'Enter') {
         if (buffer.trim().length >= 3) {
-          handleBarcodeScanned(buffer.trim());
+          handleBarcodeRef.current(buffer.trim());
         }
         buffer = '';
       } else if (e.key.length === 1) {
@@ -107,46 +266,55 @@ export const PDVPage: React.FC = () => {
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [products]);
-
-  // Sync storage
-  useEffect(() => {
-    const handleProductsChange = () => setProducts(getStoredProducts());
-    const handleCategoriesChange = () => setCategories(getStoredCategories());
-    window.addEventListener('odelot_products_changed', handleProductsChange);
-    window.addEventListener('odelot_categories_changed', handleCategoriesChange);
-    return () => {
-      window.removeEventListener('odelot_products_changed', handleProductsChange);
-      window.removeEventListener('odelot_categories_changed', handleCategoriesChange);
-    };
   }, []);
 
-  // Filter and rank products using semantic, partial & intent matching
-  const filteredProducts = useMemo(() => {
-    return filterAndRankProducts(products, searchQuery, selectedCategory);
-  }, [products, selectedCategory, searchQuery]);
+  // Targeted sync events (updates ONLY changed products in view — never reloads all 6,577)
+  useEffect(() => {
+    const handleCategoriesChange = () => setCategories(getStoredCategories());
 
-  const handleBarcodeScanned = (scannedCode: string) => {
-    const clean = scannedCode.trim();
-    const product = products.find(
-      (p) => p.barcode === clean || p.code === clean
-    );
+    const handleStockUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<Array<{ id: string; stock: number; updatedAt: string }>>)
+        .detail;
+      if (!Array.isArray(detail) || detail.length === 0) return;
+      clearProductSearchCache();
+      const map = new Map(detail.map((u) => [u.id, u]));
+      setProducts((prev) =>
+        prev.map((p) => {
+          const upd = map.get(p.id);
+          return upd ? { ...p, stock: upd.stock, updatedAt: upd.updatedAt } : p;
+        })
+      );
+    };
 
-    if (product) {
-      if (product.stock <= 0) {
-        setScanAlert(`Atenção: "${product.name}" sem estoque.`);
-      } else {
-        addItem(product, 1);
-        setScanAlert(`Adicionado: ${product.name}`);
-      }
-    } else {
-      setScanAlert(`Código "${clean}" não encontrado.`);
-    }
+    const handleProductUpserted = (e: Event) => {
+      const prod = (e as CustomEvent<Product>).detail;
+      if (!prod) return;
+      clearProductSearchCache();
+      setProducts((prev) => {
+        const exists = prev.some((p) => p.id === prod.id);
+        return exists ? prev.map((p) => (p.id === prod.id ? prod : p)) : prev;
+      });
+    };
 
-    setTimeout(() => {
-      setScanAlert(null);
-    }, 3000);
-  };
+    const handleProductDeleted = (e: Event) => {
+      const productId = (e as CustomEvent<string>).detail;
+      if (!productId) return;
+      clearProductSearchCache();
+      setProducts((prev) => prev.filter((p) => p.id !== productId));
+    };
+
+    window.addEventListener('odelot_categories_changed', handleCategoriesChange);
+    window.addEventListener('odelot_products_stock_updated', handleStockUpdated);
+    window.addEventListener('odelot_product_upserted', handleProductUpserted);
+    window.addEventListener('odelot_product_deleted', handleProductDeleted);
+
+    return () => {
+      window.removeEventListener('odelot_categories_changed', handleCategoriesChange);
+      window.removeEventListener('odelot_products_stock_updated', handleStockUpdated);
+      window.removeEventListener('odelot_product_upserted', handleProductUpserted);
+      window.removeEventListener('odelot_product_deleted', handleProductDeleted);
+    };
+  }, []);
 
   const handleSaleComplete = (sale: Sale) => {
     setCompletedSale(sale);
@@ -159,7 +327,8 @@ export const PDVPage: React.FC = () => {
   };
 
   const activeCategoryObj = categories.find((c) => c.id === selectedCategory);
-  const activeCategoryName = selectedCategory === 'all' ? 'Todas as Categorias' : activeCategoryObj?.name || 'Categoria';
+  const activeCategoryName =
+    selectedCategory === 'all' ? 'Todas as Categorias' : activeCategoryObj?.name || 'Categoria';
 
   // Last added item for top card
   const topCartItem = lastActiveItem || items[0] || null;
@@ -231,7 +400,16 @@ export const PDVPage: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar por nome, código, barras ou intenção (ex: refri, tinta, zerado)..."
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && searchQuery.trim().length >= 3) {
+                  const trimmed = searchQuery.trim();
+                  if (/^[#0-9]+$/.test(trimmed)) {
+                    handleBarcodeScanned(trimmed);
+                    setSearchQuery('');
+                  }
+                }
+              }}
+              placeholder="Buscar por nome, código ou código de barras..."
               className="w-full pl-9 pr-8 py-2 rounded-2xl bg-white dark:bg-[#0c1527] border border-slate-200 dark:border-[#1a2846] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#2563eb] transition-all shadow-2xs"
             />
             {searchQuery && (
@@ -301,7 +479,11 @@ export const PDVPage: React.FC = () => {
               <Layers className="w-4 h-4 text-slate-400" />
               <span className="font-bold text-slate-800 dark:text-slate-100">{activeCategoryName}</span>
               <span className="bg-slate-100 dark:bg-[#1a2846] text-slate-600 dark:text-slate-300 text-[10px] font-bold px-2 py-0.5 rounded-full ml-1">
-                {filteredProducts.length} itens
+                {searchQuery.trim()
+                  ? `${products.length} encontrados`
+                  : totalCatalogCount !== null
+                  ? `${totalCatalogCount} itens`
+                  : `${products.length} itens`}
               </span>
             </div>
             <ChevronDown
@@ -327,35 +509,30 @@ export const PDVPage: React.FC = () => {
                 }`}
               >
                 <span>Todas as Categorias</span>
-                <span className="text-[10px] opacity-80">{products.length} itens</span>
               </button>
-              {categories.map((cat) => {
-                const count = products.filter((p) => p.category === cat.id).length;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedCategory(cat.id);
-                      setShowCategoryDropdown(false);
-                    }}
-                    className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between transition-colors ${
-                      selectedCategory === cat.id
-                        ? 'bg-[#2563eb] text-white'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#152342]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="w-2 h-2 rounded-full"
-                        style={{ backgroundColor: cat.color }}
-                      />
-                      <span>{cat.name}</span>
-                    </div>
-                    <span className="text-[10px] opacity-80">{count} itens</span>
-                  </button>
-                );
-              })}
+              {categories.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory(cat.id);
+                    setShowCategoryDropdown(false);
+                  }}
+                  className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between transition-colors ${
+                    selectedCategory === cat.id
+                      ? 'bg-[#2563eb] text-white'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#152342]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-2 h-2 rounded-full"
+                      style={{ backgroundColor: cat.color }}
+                    />
+                    <span>{cat.name}</span>
+                  </div>
+                </button>
+              ))}
             </div>
           )}
         </div>
@@ -365,150 +542,158 @@ export const PDVPage: React.FC = () => {
           SCROLLABLE PRODUCTS AREA: ONLY THIS AREA SCROLLS!
          ======================================================== */}
       <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-28 pt-2 space-y-2 pr-1.5 scrollbar-thin overscroll-contain">
-        {filteredProducts.length === 0 ? (
+        {isLoading ? (
+          <div className="py-16 text-center text-slate-400 dark:text-slate-500">
+            <Loader2 className="w-8 h-8 mx-auto mb-2 animate-spin text-[#2563eb]" />
+            <p className="text-xs font-bold">Buscando produtos...</p>
+          </div>
+        ) : products.length === 0 ? (
           <div className="py-16 text-center text-slate-500">
             <Package className="w-12 h-12 mx-auto mb-2 opacity-30" />
             <p className="text-xs font-bold">Nenhum produto encontrado</p>
           </div>
         ) : viewMode === 'list' ? (
-          filteredProducts.map((product) => {
-            const inCartQty = getProductCartQty(product.id);
-            const isInCart = inCartQty > 0;
-            const isSelected = selectedProductId === product.id;
+          <>
+            {products.map((product) => {
+              const inCartQty = getProductCartQty(product.id);
+              const isInCart = inCartQty > 0;
+              const isSelected = selectedProductId === product.id;
 
-            return (
-              <div
-                key={product.id}
-                onClick={() => {
-                  setSelectedProductId(product.id);
-                  addItem(product, 1);
-                }}
-                className={`p-2.5 sm:p-3 rounded-2xl flex items-center justify-between gap-2.5 transition-all cursor-pointer ${
-                  isInCart
-                    ? 'bg-blue-50/70 dark:bg-[#0c1527] border-2 border-[#2563eb] shadow-[0_0_15px_rgba(37,99,235,0.18)]'
-                    : isSelected
-                    ? 'bg-blue-50/40 dark:bg-[#0c1830] border-2 border-[#2563eb]/70 shadow-xs'
-                    : 'bg-white dark:bg-[#0c1527] border border-slate-200 dark:border-[#16233d] hover:border-slate-300 dark:hover:border-[#22355c] shadow-2xs'
-                }`}
-              >
-                {/* Left Badge or Photo with Zoom on Click */}
-                {product.imageUrl ? (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setZoomedProduct(product);
-                    }}
-                    className="relative w-12 h-12 rounded-xl overflow-hidden bg-slate-100 dark:bg-[#111d38] border border-slate-200 dark:border-[#1e3058] shrink-0 hover:border-blue-500 transition-all cursor-zoom-in group active:scale-95 shadow-2xs"
-                    title="Clique para ampliar a imagem do produto"
-                  >
-                    <img
-                      src={product.imageUrl}
-                      alt={product.name}
-                      className="w-full h-full object-cover transition-transform group-hover:scale-105"
-                    />
-                    <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
-                      <ZoomIn className="w-4 h-4 stroke-[2.5]" />
-                    </div>
-                    {isInCart && (
-                      <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-[#2563eb] text-white text-[10px] font-black flex items-center justify-center shadow-xs border border-white dark:border-[#0c1527]">
-                        {inCartQty}x
-                      </span>
-                    )}
-                  </button>
-                ) : isInCart ? (
-                  <div className="w-11 h-11 rounded-xl bg-[#2563eb] text-white font-black text-sm flex items-center justify-center shrink-0 shadow-xs">
-                    {inCartQty}x
-                  </div>
-                ) : (
-                  <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-[#111d38] border border-slate-200 dark:border-[#1e3058] text-slate-500 dark:text-slate-400 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
-                    #{product.code}
-                  </div>
-                )}
-
-                {/* Product Info */}
-                <div className="flex-1 min-w-0">
-                  <span className="text-[10px] font-mono text-slate-400 block leading-tight">
-                    ##{product.code}
-                  </span>
-                  <h3 className="text-xs sm:text-sm font-black text-slate-800 dark:text-white block truncate leading-tight">
-                    {product.name}
-                  </h3>
-                  <span className="text-[10px] font-black text-emerald-600 dark:text-[#00c076] uppercase block mt-0.5 tracking-wide">
-                    EST: {product.stock} {product.unit.toUpperCase()}
-                  </span>
-                </div>
-
-                {/* Right: Price & Stepper or Add Button */}
-                <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
-                  <span className="text-xs sm:text-sm font-black font-mono text-[#2563eb] dark:text-[#3b82f6]">
-                    {formatNumber(product.sellPrice)}
-                  </span>
-
-                  {isInCart && (
-                    <div className="bg-slate-100 dark:bg-[#111d38] border border-slate-200 dark:border-[#1e3058] rounded-xl p-0.5 flex items-center">
-                      <button
-                        type="button"
-                        onClick={() => updateQuantity(product.id, inCartQty - 1)}
-                        className="w-6 h-6 rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#1e3058] flex items-center justify-center active:scale-95 transition-all"
-                        title="Diminuir quantidade"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-
-                      {editingQtyProductId === product.id ? (
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          autoFocus
-                          value={tempQtyInput}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) => setTempQtyInput(e.target.value)}
-                          onFocus={(e) => e.target.select()}
-                          onKeyDown={(e) => {
-                            e.stopPropagation();
-                            if (e.key === 'Enter') {
-                              handleCommitQuantity(product.id);
-                            } else if (e.key === 'Escape') {
-                              setEditingQtyProductId(null);
-                            }
-                          }}
-                          onBlur={() => handleCommitQuantity(product.id)}
-                          className="w-10 h-6 text-center text-xs font-black font-mono bg-white dark:bg-[#0c1527] border-2 border-[#2563eb] rounded-lg text-slate-900 dark:text-white focus:outline-none shadow-xs px-1 mx-0.5"
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setEditingQtyProductId(product.id);
-                            setTempQtyInput(String(inCartQty));
-                          }}
-                          title="Clique para digitar a quantidade"
-                          className="min-w-6 px-1 h-6 text-center text-xs font-black text-slate-900 dark:text-white font-mono hover:bg-blue-100 dark:hover:bg-[#1e3058] rounded-md transition-colors cursor-pointer select-none flex items-center justify-center"
-                        >
-                          {inCartQty}
-                        </button>
+              return (
+                <div
+                  key={product.id}
+                  onClick={() => {
+                    setSelectedProductId(product.id);
+                    addItem(product, 1);
+                  }}
+                  className={`p-2.5 sm:p-3 rounded-2xl flex items-center justify-between gap-2.5 transition-all cursor-pointer ${
+                    isInCart
+                      ? 'bg-blue-50/70 dark:bg-[#0c1527] border-2 border-[#2563eb] shadow-[0_0_15px_rgba(37,99,235,0.18)]'
+                      : isSelected
+                      ? 'bg-blue-50/40 dark:bg-[#0c1830] border-2 border-[#2563eb]/70 shadow-xs'
+                      : 'bg-white dark:bg-[#0c1527] border border-slate-200 dark:border-[#16233d] hover:border-slate-300 dark:hover:border-[#22355c] shadow-2xs'
+                  }`}
+                >
+                  {/* Left Badge or Photo with Zoom on Click */}
+                  {product.imageUrl ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setZoomedProduct(product);
+                      }}
+                      className="relative w-12 h-12 rounded-xl overflow-hidden bg-slate-100 dark:bg-[#111d38] border border-slate-200 dark:border-[#1e3058] shrink-0 hover:border-blue-500 transition-all cursor-zoom-in group active:scale-95 shadow-2xs"
+                      title="Clique para ampliar a imagem do produto"
+                    >
+                      <img
+                        src={product.imageUrl}
+                        alt={product.name}
+                        loading="lazy"
+                        className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                      />
+                      <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
+                        <ZoomIn className="w-4 h-4 stroke-[2.5]" />
+                      </div>
+                      {isInCart && (
+                        <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-[#2563eb] text-white text-[10px] font-black flex items-center justify-center shadow-xs border border-white dark:border-[#0c1527]">
+                          {inCartQty}x
+                        </span>
                       )}
-
-                      <button
-                        type="button"
-                        onClick={() => updateQuantity(product.id, inCartQty + 1)}
-                        className="w-6 h-6 rounded-lg bg-[#2563eb] text-white hover:bg-blue-500 flex items-center justify-center active:scale-95 transition-all shadow-xs"
-                        title="Aumentar quantidade"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
+                    </button>
+                  ) : isInCart ? (
+                    <div className="w-11 h-11 rounded-xl bg-[#2563eb] text-white font-black text-sm flex items-center justify-center shrink-0 shadow-xs">
+                      {inCartQty}x
+                    </div>
+                  ) : (
+                    <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-[#111d38] border border-slate-200 dark:border-[#1e3058] text-slate-500 dark:text-slate-400 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
+                      #{product.code}
                     </div>
                   )}
+
+                  {/* Product Info */}
+                  <div className="flex-1 min-w-0">
+                    <span className="text-[10px] font-mono text-slate-400 block leading-tight">
+                      ##{product.code}
+                    </span>
+                    <h3 className="text-xs sm:text-sm font-black text-slate-800 dark:text-white block truncate leading-tight">
+                      {product.name}
+                    </h3>
+                    <span className="text-[10px] font-black text-emerald-600 dark:text-[#00c076] uppercase block mt-0.5 tracking-wide">
+                      EST: {product.stock} {product.unit.toUpperCase()}
+                    </span>
+                  </div>
+
+                  {/* Right: Price & Stepper or Add Button */}
+                  <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <span className="text-xs sm:text-sm font-black font-mono text-[#2563eb] dark:text-[#3b82f6]">
+                      {formatNumber(product.sellPrice)}
+                    </span>
+
+                    {isInCart && (
+                      <div className="bg-slate-100 dark:bg-[#111d38] border border-slate-200 dark:border-[#1e3058] rounded-xl p-0.5 flex items-center">
+                        <button
+                          type="button"
+                          onClick={() => updateQuantity(product.id, inCartQty - 1)}
+                          className="w-6 h-6 rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#1e3058] flex items-center justify-center active:scale-95 transition-all"
+                          title="Diminuir quantidade"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+
+                        {editingQtyProductId === product.id ? (
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            autoFocus
+                            value={tempQtyInput}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => setTempQtyInput(e.target.value)}
+                            onFocus={(e) => e.target.select()}
+                            onKeyDown={(e) => {
+                              e.stopPropagation();
+                              if (e.key === 'Enter') {
+                                handleCommitQuantity(product.id);
+                              } else if (e.key === 'Escape') {
+                                setEditingQtyProductId(null);
+                              }
+                            }}
+                            onBlur={() => handleCommitQuantity(product.id)}
+                            className="w-10 h-6 text-center text-xs font-black font-mono bg-white dark:bg-[#0c1527] border-2 border-[#2563eb] rounded-lg text-slate-900 dark:text-white focus:outline-none shadow-xs px-1 mx-0.5"
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEditingQtyProductId(product.id);
+                              setTempQtyInput(String(inCartQty));
+                            }}
+                            title="Clique para digitar a quantidade"
+                            className="min-w-6 px-1 h-6 text-center text-xs font-black text-slate-900 dark:text-white font-mono hover:bg-blue-100 dark:hover:bg-[#1e3058] rounded-md transition-colors cursor-pointer select-none flex items-center justify-center"
+                          >
+                            {inCartQty}
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => updateQuantity(product.id, inCartQty + 1)}
+                          className="w-6 h-6 rounded-lg bg-[#2563eb] text-white hover:bg-blue-500 flex items-center justify-center active:scale-95 transition-all shadow-xs"
+                          title="Aumentar quantidade"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })
+              );
+            })}
+          </>
         ) : (
           /* Grid View */
           <div className="grid grid-cols-2 gap-2.5">
-            {filteredProducts.map((product) => {
+            {products.map((product) => {
               const inCartQty = getProductCartQty(product.id);
               const isInCart = inCartQty > 0;
               const isSelected = selectedProductId === product.id;
@@ -542,6 +727,7 @@ export const PDVPage: React.FC = () => {
                       <img
                         src={product.imageUrl}
                         alt={product.name}
+                        loading="lazy"
                         className="w-full h-full object-cover transition-transform group-hover:scale-105"
                       />
                       <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
@@ -640,6 +826,21 @@ export const PDVPage: React.FC = () => {
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {/* Load More Button when browsing paginated PDV catalog */}
+        {!isLoading && !searchQuery.trim() && hasMore && (
+          <div className="pt-2 flex justify-center">
+            <button
+              type="button"
+              onClick={handleLoadMore}
+              disabled={isLoadingMore}
+              className="px-4 py-2 rounded-2xl bg-white dark:bg-[#0e172a] border border-slate-200 dark:border-[#1e2f52] text-xs font-bold text-[#2563eb] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-[#152342] flex items-center gap-2 shadow-2xs transition-all cursor-pointer disabled:opacity-60"
+            >
+              {isLoadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>{isLoadingMore ? 'Carregando...' : 'Carregar mais produtos'}</span>
+            </button>
           </div>
         )}
       </div>

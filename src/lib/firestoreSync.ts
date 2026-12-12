@@ -2,9 +2,11 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDocs,
+  limit,
   onSnapshot,
+  query,
   setDoc,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { Category, Customer, Operator, Product, Sale, StoreSettings } from '../types';
@@ -20,13 +22,125 @@ export const COLLECTIONS = {
   SETTINGS: 'settings',
 };
 
+function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
+  const cleaned = {} as Record<string, unknown>;
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) {
+      cleaned[k] = v;
+    }
+  }
+  return cleaned as T;
+}
+
+/**
+ * Generates normalized search tokens (words and prefixes) for a product
+ * so Firestore array-contains queries can match words in any position.
+ */
+export function buildProductSearchFields(product: Product): {
+  nameLower: string;
+  searchTokens: string[];
+} {
+  const normalize = (str: string) =>
+    str
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+
+  const tokenSet = new Set<string>();
+  const addTokensFromText = (text: string) => {
+    const norm = normalize(text);
+    if (!norm) return;
+    const words = norm.split(/[\s\-_/.,;:+()]+/).filter(Boolean);
+    for (const w of words) {
+      if (w.length >= 2) {
+        tokenSet.add(w);
+        // Add prefixes of length 2..8 for fast prefix matching inside array-contains
+        const maxPrefix = Math.min(w.length, 8);
+        for (let len = 2; len < maxPrefix; len++) {
+          tokenSet.add(w.slice(0, len));
+        }
+      }
+    }
+  };
+
+  addTokensFromText(product.name || '');
+  if (product.code) {
+    const cleanCode = normalize(product.code).replace(/^#/, '');
+    if (cleanCode) tokenSet.add(cleanCode);
+  }
+  if (product.barcode) {
+    const cleanBar = normalize(product.barcode);
+    if (cleanBar) tokenSet.add(cleanBar);
+  }
+
+  return {
+    nameLower: normalize(product.name || ''),
+    searchTokens: Array.from(tokenSet).slice(0, 40),
+  };
+}
+
 // --- Product Firestore Actions ---
 export async function saveProductToFirestore(product: Product): Promise<void> {
   const path = `${COLLECTIONS.PRODUCTS}/${product.id}`;
   try {
-    await setDoc(doc(db, COLLECTIONS.PRODUCTS, product.id), product);
+    const payload = stripUndefined({
+      ...product,
+      ...buildProductSearchFields(product),
+    });
+    await setDoc(doc(db, COLLECTIONS.PRODUCTS, product.id), payload, { merge: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function updateProductStockInFirestore(
+  productId: string,
+  newStock: number,
+  updatedAt: string
+): Promise<void> {
+  const path = `${COLLECTIONS.PRODUCTS}/${productId}`;
+  try {
+    await updateDoc(doc(db, COLLECTIONS.PRODUCTS, productId), {
+      stock: newStock,
+      updatedAt,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function batchUpdateProductStocksInFirestore(
+  updates: Array<{ id: string; stock: number; updatedAt: string }>
+): Promise<void> {
+  if (updates.length === 0) return;
+
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < updates.length; i += CHUNK_SIZE) {
+    const chunk = updates.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    chunk.forEach((u) => {
+      batch.update(doc(db, COLLECTIONS.PRODUCTS, u.id), {
+        stock: u.stock,
+        updatedAt: u.updatedAt,
+      });
+    });
+
+    try {
+      await batch.commit();
+    } catch {
+      // Fallback per-doc in case any single document was deleted remotely or doesn't exist
+      for (const u of chunk) {
+        try {
+          await updateDoc(doc(db, COLLECTIONS.PRODUCTS, u.id), {
+            stock: u.stock,
+            updatedAt: u.updatedAt,
+          });
+        } catch (docErr) {
+          console.warn(`[Firestore] Failed stock update for ${u.id}:`, docErr);
+        }
+      }
+    }
   }
 }
 
@@ -43,7 +157,7 @@ export async function deleteProductFromFirestore(productId: string): Promise<voi
 export async function saveCategoryToFirestore(category: Category): Promise<void> {
   const path = `${COLLECTIONS.CATEGORIES}/${category.id}`;
   try {
-    await setDoc(doc(db, COLLECTIONS.CATEGORIES, category.id), category);
+    await setDoc(doc(db, COLLECTIONS.CATEGORIES, category.id), stripUndefined(category as unknown as Record<string, unknown>));
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -62,7 +176,7 @@ export async function deleteCategoryFromFirestore(categoryId: string): Promise<v
 export async function saveCustomerToFirestore(customer: Customer): Promise<void> {
   const path = `${COLLECTIONS.CUSTOMERS}/${customer.id}`;
   try {
-    await setDoc(doc(db, COLLECTIONS.CUSTOMERS, customer.id), customer);
+    await setDoc(doc(db, COLLECTIONS.CUSTOMERS, customer.id), stripUndefined(customer as unknown as Record<string, unknown>));
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -81,7 +195,7 @@ export async function deleteCustomerFromFirestore(customerId: string): Promise<v
 export async function saveSaleToFirestore(sale: Sale): Promise<void> {
   const path = `${COLLECTIONS.SALES}/${sale.id}`;
   try {
-    await setDoc(doc(db, COLLECTIONS.SALES, sale.id), sale);
+    await setDoc(doc(db, COLLECTIONS.SALES, sale.id), stripUndefined(sale as unknown as Record<string, unknown>));
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -91,7 +205,7 @@ export async function saveSaleToFirestore(sale: Sale): Promise<void> {
 export async function saveOperatorToFirestore(operator: Operator): Promise<void> {
   const path = `${COLLECTIONS.OPERATORS}/${operator.id}`;
   try {
-    await setDoc(doc(db, COLLECTIONS.OPERATORS, operator.id), operator);
+    await setDoc(doc(db, COLLECTIONS.OPERATORS, operator.id), stripUndefined(operator as unknown as Record<string, unknown>));
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -110,13 +224,13 @@ export async function deleteOperatorFromFirestore(operatorId: string): Promise<v
 export async function saveSettingsToFirestore(settings: StoreSettings): Promise<void> {
   const path = `${COLLECTIONS.SETTINGS}/general`;
   try {
-    await setDoc(doc(db, COLLECTIONS.SETTINGS, 'general'), settings);
+    await setDoc(doc(db, COLLECTIONS.SETTINGS, 'general'), stripUndefined(settings as unknown as Record<string, unknown>));
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 
-// --- Batch initial sync helper ---
+// --- Chunked Batch sync helper (respects Firestore's 500-op batch limit) ---
 export async function batchSyncAllToFirestore(payload: {
   products?: Product[];
   categories?: Category[];
@@ -125,50 +239,82 @@ export async function batchSyncAllToFirestore(payload: {
   sales?: Sale[];
   settings?: StoreSettings;
 }): Promise<void> {
-  const batch = writeBatch(db);
+  const operations: Array<{ path: [string, string]; data: Record<string, unknown> }> = [];
 
   if (payload.products) {
     payload.products.forEach((p) => {
-      batch.set(doc(db, COLLECTIONS.PRODUCTS, p.id), p);
+      operations.push({
+        path: [COLLECTIONS.PRODUCTS, p.id],
+        data: stripUndefined({
+          ...p,
+          ...buildProductSearchFields(p),
+        }),
+      });
     });
   }
   if (payload.categories) {
     payload.categories.forEach((c) => {
-      batch.set(doc(db, COLLECTIONS.CATEGORIES, c.id), c);
+      operations.push({
+        path: [COLLECTIONS.CATEGORIES, c.id],
+        data: stripUndefined(c as unknown as Record<string, unknown>),
+      });
     });
   }
   if (payload.customers) {
     payload.customers.forEach((c) => {
-      batch.set(doc(db, COLLECTIONS.CUSTOMERS, c.id), c);
+      operations.push({
+        path: [COLLECTIONS.CUSTOMERS, c.id],
+        data: stripUndefined(c as unknown as Record<string, unknown>),
+      });
     });
   }
   if (payload.operators) {
     payload.operators.forEach((o) => {
-      batch.set(doc(db, COLLECTIONS.OPERATORS, o.id), o);
+      operations.push({
+        path: [COLLECTIONS.OPERATORS, o.id],
+        data: stripUndefined(o as unknown as Record<string, unknown>),
+      });
     });
   }
   if (payload.sales) {
     payload.sales.forEach((s) => {
-      batch.set(doc(db, COLLECTIONS.SALES, s.id), s);
+      operations.push({
+        path: [COLLECTIONS.SALES, s.id],
+        data: stripUndefined(s as unknown as Record<string, unknown>),
+      });
     });
   }
   if (payload.settings) {
-    batch.set(doc(db, COLLECTIONS.SETTINGS, 'general'), payload.settings);
+    operations.push({
+      path: [COLLECTIONS.SETTINGS, 'general'],
+      data: stripUndefined(payload.settings as unknown as Record<string, unknown>),
+    });
   }
 
-  try {
-    await batch.commit();
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, 'batch_sync');
+  if (operations.length === 0) return;
+
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < operations.length; i += CHUNK_SIZE) {
+    const chunk = operations.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    chunk.forEach((op) => {
+      batch.set(doc(db, op.path[0], op.path[1]), op.data, { merge: true });
+    });
+
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'batch_sync');
+    }
   }
 }
 
 /**
- * Initializes real-time listeners for all Firestore collections.
- * Automatically mirrors cloud data to local storage and dispatches UI events.
+ * Initializes lightweight real-time listeners for master collections.
+ * NOTE: Does NOT attach an unbounded full-collection listener on `products`
+ * (which has ~6,577+ documents) to prevent boot timeouts and slowness.
  */
 export function initFirestoreSyncListeners(callbacks: {
-  onProductsSync: (products: Product[]) => void;
   onCategoriesSync: (categories: Category[]) => void;
   onCustomersSync: (customers: Customer[]) => void;
   onOperatorsSync: (operators: Operator[]) => void;
@@ -177,30 +323,10 @@ export function initFirestoreSyncListeners(callbacks: {
 }): () => void {
   const unsubs: Array<() => void> = [];
 
-  // Products listener
-  try {
-    const unsubProducts = onSnapshot(
-      collection(db, COLLECTIONS.PRODUCTS),
-      (snap) => {
-        if (!snap.empty) {
-          const list: Product[] = [];
-          snap.forEach((d) => list.push(d.data() as Product));
-          callbacks.onProductsSync(list);
-        }
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.GET, COLLECTIONS.PRODUCTS);
-      }
-    );
-    unsubs.push(unsubProducts);
-  } catch {
-    // ignore
-  }
-
   // Categories listener
   try {
     const unsubCats = onSnapshot(
-      collection(db, COLLECTIONS.CATEGORIES),
+      query(collection(db, COLLECTIONS.CATEGORIES), limit(200)),
       (snap) => {
         if (!snap.empty) {
           const list: Category[] = [];
@@ -209,7 +335,7 @@ export function initFirestoreSyncListeners(callbacks: {
         }
       },
       (error) => {
-        handleFirestoreError(error, OperationType.GET, COLLECTIONS.CATEGORIES);
+        console.warn('[Firestore] Categories sync warning:', error.message);
       }
     );
     unsubs.push(unsubCats);
@@ -220,7 +346,7 @@ export function initFirestoreSyncListeners(callbacks: {
   // Customers listener
   try {
     const unsubCusts = onSnapshot(
-      collection(db, COLLECTIONS.CUSTOMERS),
+      query(collection(db, COLLECTIONS.CUSTOMERS), limit(500)),
       (snap) => {
         if (!snap.empty) {
           const list: Customer[] = [];
@@ -229,7 +355,7 @@ export function initFirestoreSyncListeners(callbacks: {
         }
       },
       (error) => {
-        handleFirestoreError(error, OperationType.GET, COLLECTIONS.CUSTOMERS);
+        console.warn('[Firestore] Customers sync warning:', error.message);
       }
     );
     unsubs.push(unsubCusts);
@@ -240,7 +366,7 @@ export function initFirestoreSyncListeners(callbacks: {
   // Operators listener
   try {
     const unsubOps = onSnapshot(
-      collection(db, COLLECTIONS.OPERATORS),
+      query(collection(db, COLLECTIONS.OPERATORS), limit(100)),
       (snap) => {
         if (!snap.empty) {
           const list: Operator[] = [];
@@ -249,7 +375,7 @@ export function initFirestoreSyncListeners(callbacks: {
         }
       },
       (error) => {
-        handleFirestoreError(error, OperationType.GET, COLLECTIONS.OPERATORS);
+        console.warn('[Firestore] Operators sync warning:', error.message);
       }
     );
     unsubs.push(unsubOps);
@@ -260,7 +386,7 @@ export function initFirestoreSyncListeners(callbacks: {
   // Sales listener
   try {
     const unsubSales = onSnapshot(
-      collection(db, COLLECTIONS.SALES),
+      query(collection(db, COLLECTIONS.SALES), limit(500)),
       (snap) => {
         if (!snap.empty) {
           const list: Sale[] = [];
@@ -269,7 +395,7 @@ export function initFirestoreSyncListeners(callbacks: {
         }
       },
       (error) => {
-        handleFirestoreError(error, OperationType.GET, COLLECTIONS.SALES);
+        console.warn('[Firestore] Sales sync warning:', error.message);
       }
     );
     unsubs.push(unsubSales);
@@ -280,7 +406,7 @@ export function initFirestoreSyncListeners(callbacks: {
   // Settings listener
   try {
     const unsubSettings = onSnapshot(
-      collection(db, COLLECTIONS.SETTINGS),
+      query(collection(db, COLLECTIONS.SETTINGS), limit(10)),
       (snap) => {
         if (!snap.empty) {
           const docItem = snap.docs.find((d) => d.id === 'general');
@@ -290,7 +416,7 @@ export function initFirestoreSyncListeners(callbacks: {
         }
       },
       (error) => {
-        handleFirestoreError(error, OperationType.GET, COLLECTIONS.SETTINGS);
+        console.warn('[Firestore] Settings sync warning:', error.message);
       }
     );
     unsubs.push(unsubSettings);

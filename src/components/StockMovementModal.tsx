@@ -9,12 +9,12 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { Product, StockMovement, StockMovementType } from '../types';
+import { clearProductSearchCache } from '../lib/firestoreProductService';
 import { playCashSound } from '../utils/printReceiptHelper';
 import {
-  getStoredProducts,
   getStoredSettings,
-  saveStoredProducts,
   saveStoredStockMovement,
+  updateProductStocksLocalAndCloud,
 } from '../utils/storage';
 
 interface StockMovementModalProps {
@@ -55,52 +55,44 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({
     e.preventDefault();
     if (!product || parsedQty <= 0) return;
 
-    const allProducts = getStoredProducts();
-    const targetProduct: Product = allProducts.find((p) => p.id === product.id) || product;
-
-    const previousStock = targetProduct.stock;
+    const now = new Date().toISOString();
+    const previousStock = product.stock;
     const newStock =
       movementType === 'in'
         ? Math.round((previousStock + parsedQty) * 1000) / 1000
         : Math.max(0, Math.round((previousStock - parsedQty) * 1000) / 1000);
 
-    // 1. Update product in storage (if it exists)
-    const exists = allProducts.some((p) => p.id === targetProduct.id);
-    let updatedProduct: Product;
+    const updatedProduct: Product = {
+      ...product,
+      stock: newStock,
+      updatedAt: now,
+    };
 
-    if (exists) {
-      const updatedProducts = allProducts.map((p) =>
-        p.id === targetProduct.id
-          ? {
-              ...p,
-              stock: newStock,
-              updatedAt: new Date().toISOString(),
-            }
-          : p
-      );
-      saveStoredProducts(updatedProducts);
-      updatedProduct = updatedProducts.find((p) => p.id === targetProduct.id)!;
-    } else {
-      updatedProduct = {
-        ...targetProduct,
-        stock: newStock,
-        updatedAt: new Date().toISOString(),
-      };
+    // 1. Update ONLY this product in local cache and Firestore (never writes 6,577 docs)
+    if (product.id !== 'temp-product') {
+      updateProductStocksLocalAndCloud([
+        {
+          id: product.id,
+          stock: newStock,
+          updatedAt: now,
+        },
+      ]);
+      clearProductSearchCache();
     }
 
     // 2. Save Movement History Log
     const movementRecord: StockMovement = {
       id: `mov-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      productId: targetProduct.id,
-      productCode: targetProduct.code,
-      productName: targetProduct.name,
+      productId: product.id,
+      productCode: product.code,
+      productName: product.name,
       type: movementType,
       quantity: parsedQty,
       previousStock,
       newStock,
       reason: movementType === 'in' ? 'Entrada manual' : 'Saída manual',
       operatorName: currentOperator?.name || 'Carlos Admin',
-      date: new Date().toISOString(),
+      date: now,
     };
     saveStoredStockMovement(movementRecord);
 

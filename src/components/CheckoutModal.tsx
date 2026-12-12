@@ -121,8 +121,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       notes: notes.trim() || undefined,
     };
 
-    // Save sale record & update stock
-    addSaleRecord(newSale);
+    // Save sale record & update stock ONLY for sold items
+    const productStocks = new Map<string, number>(
+      items.map((item) => [item.product.id, item.product.stock])
+    );
+    addSaleRecord(newSale, productStocks);
 
     // Audio sound if enabled
     if (settings.enableSound) {

@@ -1,14 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownUp,
   Barcode,
-  Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Edit2,
   FileSpreadsheet,
   Layers,
-  Minus,
+  Loader2,
   Package,
   Plus,
   Search,
@@ -16,19 +17,31 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { collection, getDocs, QueryDocumentSnapshot } from 'firebase/firestore';
 import { BarcodeScannerModal } from '../components/BarcodeScannerModal';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { ProductFormModal } from '../components/ProductFormModal';
 import { ProductImageZoomModal } from '../components/ProductImageZoomModal';
 import { StockMovementModal } from '../components/StockMovementModal';
-import { Category, Product, StockMovement, StockMovementType } from '../types';
-import { formatCurrency } from '../utils/formatters';
-import { filterAndRankProducts } from '../utils/semanticSearch';
+import { db } from '../lib/firebase';
+import { COLLECTIONS } from '../lib/firestoreSync';
 import {
+  clearProductSearchCache,
+  fetchProductsCount,
+  fetchProductsPage,
+  searchProductsOptimized,
+} from '../lib/firestoreProductService';
+import { Category, Product, StockMovementType } from '../types';
+import { formatCurrency } from '../utils/formatters';
+import {
+  deleteSingleProductLocalAndCloud,
   getStoredCategories,
   getStoredProducts,
-  saveStoredProducts,
+  saveSingleProductLocalAndCloud,
 } from '../utils/storage';
+
+const INVENTORY_PAGE_SIZE = 50;
+const SEARCH_DEBOUNCE_MS = 300;
 
 interface InventoryPageProps {
   initialFilter?: 'all' | 'critical';
@@ -39,10 +52,26 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   initialFilter = 'all',
   onFilterChange,
 }) => {
-  const [products, setProducts] = useState<Product[]>(getStoredProducts);
+  const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>(getStoredCategories);
   const [search, setSearch] = useState('');
   const [stockFilter, setStockFilter] = useState<'all' | 'critical'>(initialFilter);
+
+  // Pagination & Loading state (50 items/page with limit() & startAfter())
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [pageIndex, setPageIndex] = useState<number>(0);
+  const [pageCursors, setPageCursors] = useState<Array<QueryDocumentSnapshot | null>>([null]);
+  const [lastDoc, setLastDoc] = useState<QueryDocumentSnapshot | null>(null);
+  const [hasMore, setHasMore] = useState<boolean>(false);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
+  const [isExporting, setIsExporting] = useState<boolean>(false);
+
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [showCategoryDropdown, setShowCategoryDropdown] = useState<boolean>(false);
+
+  const requestIdRef = useRef<number>(0);
+  const lastExecutedSearchRef = useRef<string>('');
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Sync if initialFilter changes externally (e.g. clicked "Repor estoque" in Dashboard)
   useEffect(() => {
@@ -54,10 +83,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     onFilterChange?.(filter);
   };
 
-  const criticalCount = useMemo(() => {
-    return products.filter((p) => p.stock <= p.minStock).length;
-  }, [products]);
-
   // Modals
   const [showProductModal, setShowProductModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -67,119 +92,255 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const [movementProduct, setMovementProduct] = useState<Product | null>(null);
   const [movementInitialType, setMovementInitialType] = useState<StockMovementType>('in');
 
+  // Load a specific page (0-based) using limit(50) and startAfter(cursor)
+  const loadPage = useCallback(
+    async (
+      targetPageIndex: number,
+      cursor: QueryDocumentSnapshot | null,
+      category: string,
+      filter: 'all' | 'critical',
+      alsoFetchCount: boolean = false
+    ) => {
+      const reqId = ++requestIdRef.current;
+      setIsLoading(true);
+
+      const pagePromise = fetchProductsPage({
+        pageSize: INVENTORY_PAGE_SIZE,
+        category,
+        stockFilter: filter,
+        afterDoc: cursor,
+        localOffset: targetPageIndex * INVENTORY_PAGE_SIZE,
+      });
+
+      const countPromise =
+        alsoFetchCount && filter === 'all' ? fetchProductsCount(category) : Promise.resolve(null);
+
+      const [pageRes, countRes] = await Promise.all([pagePromise, countPromise]);
+
+      if (reqId !== requestIdRef.current) return;
+
+      setProducts(pageRes.items);
+      setLastDoc(pageRes.lastDoc);
+      setHasMore(pageRes.hasMore);
+      setPageIndex(targetPageIndex);
+      if (countRes !== null) {
+        setTotalCount(countRes);
+      }
+      setIsLoading(false);
+
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = 0;
+      }
+    },
+    []
+  );
+
+  // Reset pagination & load Page 1 whenever category or stockFilter changes (when search is empty)
   useEffect(() => {
-    const handleProductsChange = () => setProducts(getStoredProducts());
-    const handleCategoriesChange = () => setCategories(getStoredCategories());
-    window.addEventListener('odelot_products_changed', handleProductsChange);
-    window.addEventListener('odelot_categories_changed', handleCategoriesChange);
+    const trimmed = search.trim();
+    if (trimmed) return;
+
+    lastExecutedSearchRef.current = '';
+    setPageCursors([null]);
+    loadPage(0, null, selectedCategory, stockFilter, true);
+  }, [selectedCategory, stockFilter, search, loadPage]);
+
+  // Debounced search with stale-request cancellation and duplicate-query guard
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (!trimmed) return;
+
+    const searchKey = `${selectedCategory}::${stockFilter}::${trimmed}`;
+    if (lastExecutedSearchRef.current === searchKey) {
+      return;
+    }
+
+    const reqId = ++requestIdRef.current;
+    let cancelled = false;
+    setIsLoading(true);
+    setHasMore(false);
+
+    const timer = window.setTimeout(async () => {
+      const results = await searchProductsOptimized({
+        queryText: trimmed,
+        category: selectedCategory,
+        stockFilter,
+        maxResults: INVENTORY_PAGE_SIZE,
+        isCancelled: () => cancelled || reqId !== requestIdRef.current,
+      });
+
+      if (cancelled || reqId !== requestIdRef.current) return;
+
+      lastExecutedSearchRef.current = searchKey;
+      setProducts(results);
+      setIsLoading(false);
+    }, SEARCH_DEBOUNCE_MS);
+
     return () => {
-      window.removeEventListener('odelot_products_changed', handleProductsChange);
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [search, selectedCategory, stockFilter]);
+
+  // Listen to targeted single-product & category events (never reloads all 6,577 items)
+  useEffect(() => {
+    const handleCategoriesChange = () => setCategories(getStoredCategories());
+
+    const handleStockUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<Array<{ id: string; stock: number; updatedAt: string }>>)
+        .detail;
+      if (!Array.isArray(detail) || detail.length === 0) return;
+      clearProductSearchCache();
+      const map = new Map(detail.map((u) => [u.id, u]));
+      setProducts((prev) =>
+        prev.map((p) => {
+          const upd = map.get(p.id);
+          return upd ? { ...p, stock: upd.stock, updatedAt: upd.updatedAt } : p;
+        })
+      );
+    };
+
+    const handleProductUpserted = (e: Event) => {
+      const prod = (e as CustomEvent<Product>).detail;
+      if (!prod) return;
+      clearProductSearchCache();
+      setProducts((prev) => {
+        const exists = prev.some((p) => p.id === prod.id);
+        return exists ? prev.map((p) => (p.id === prod.id ? prod : p)) : prev;
+      });
+    };
+
+    const handleProductDeleted = (e: Event) => {
+      const productId = (e as CustomEvent<string>).detail;
+      if (!productId) return;
+      clearProductSearchCache();
+      setProducts((prev) => prev.filter((p) => p.id !== productId));
+    };
+
+    window.addEventListener('odelot_categories_changed', handleCategoriesChange);
+    window.addEventListener('odelot_products_stock_updated', handleStockUpdated);
+    window.addEventListener('odelot_product_upserted', handleProductUpserted);
+    window.addEventListener('odelot_product_deleted', handleProductDeleted);
+
+    return () => {
       window.removeEventListener('odelot_categories_changed', handleCategoriesChange);
+      window.removeEventListener('odelot_products_stock_updated', handleStockUpdated);
+      window.removeEventListener('odelot_product_upserted', handleProductUpserted);
+      window.removeEventListener('odelot_product_deleted', handleProductDeleted);
     };
   }, []);
 
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [showCategoryDropdown, setShowCategoryDropdown] = useState<boolean>(false);
+  const handleNextPage = () => {
+    if (isLoading || !hasMore || !lastDoc) return;
+    const nextIndex = pageIndex + 1;
+    const nextCursors = [...pageCursors.slice(0, nextIndex), lastDoc];
+    setPageCursors(nextCursors);
+    loadPage(nextIndex, lastDoc, selectedCategory, stockFilter, false);
+  };
 
-  // Filtered and ranked products with semantic, partial & intent matching
-  const filteredProducts = useMemo(() => {
-    let list = filterAndRankProducts(products, search);
-    if (selectedCategory !== 'all') {
-      list = list.filter((p) => p.category === selectedCategory);
-    }
-    if (stockFilter === 'critical') {
-      return list.filter((p) => p.stock <= p.minStock);
-    }
-    return list;
-  }, [products, search, selectedCategory, stockFilter]);
+  const handlePrevPage = () => {
+    if (isLoading || pageIndex <= 0) return;
+    const prevIndex = pageIndex - 1;
+    const prevCursor = pageCursors[prevIndex] ?? null;
+    loadPage(prevIndex, prevCursor, selectedCategory, stockFilter, false);
+  };
 
   const activeCategory = categories.find((c) => c.id === selectedCategory);
   const activeCategoryName = activeCategory ? activeCategory.name : 'Todas as Categorias';
 
-
   const handleSaveProduct = (
     productData: Omit<Product, 'id' | 'createdAt' | 'updatedAt'>
   ) => {
+    const now = new Date().toISOString();
+
     if (editingProduct) {
-      const updated = products.map((p) =>
-        p.id === editingProduct.id
-          ? {
-              ...p,
-              ...productData,
-              updatedAt: new Date().toISOString(),
-            }
-          : p
+      const updatedProduct: Product = {
+        ...editingProduct,
+        ...productData,
+        updatedAt: now,
+      };
+      // Update ONLY the modified product in state, local cache & Firestore
+      saveSingleProductLocalAndCloud(updatedProduct);
+      clearProductSearchCache();
+      setProducts((prev) =>
+        prev.map((p) => (p.id === updatedProduct.id ? updatedProduct : p))
       );
-      setProducts(updated);
-      saveStoredProducts(updated);
       setEditingProduct(null);
     } else {
       const newProduct: Product = {
         ...productData,
         id: `prod-${Date.now()}`,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        createdAt: now,
+        updatedAt: now,
       };
-      const updated = [newProduct, ...products];
-      setProducts(updated);
-      saveStoredProducts(updated);
+      // Save ONLY the newly created product
+      saveSingleProductLocalAndCloud(newProduct);
+      clearProductSearchCache();
+      setProducts((prev) => [newProduct, ...prev.slice(0, INVENTORY_PAGE_SIZE - 1)]);
+      setTotalCount((prev) => (prev !== null ? prev + 1 : prev));
     }
     setShowProductModal(false);
   };
 
   const handleDeleteProduct = () => {
     if (!productToDelete) return;
-    const updated = products.filter((p) => p.id !== productToDelete.id);
-    setProducts(updated);
-    saveStoredProducts(updated);
+    const targetId = productToDelete.id;
+    // Delete ONLY this product from state, local cache & Firestore
+    deleteSingleProductLocalAndCloud(targetId);
+    clearProductSearchCache();
+    setProducts((prev) => prev.filter((p) => p.id !== targetId));
+    setTotalCount((prev) => (prev !== null ? Math.max(0, prev - 1) : prev));
     setProductToDelete(null);
-  };
-
-  const handleQuickStockAdjust = (productId: string, delta: number) => {
-    const updated = products.map((p) => {
-      if (p.id === productId) {
-        return {
-          ...p,
-          stock: Math.max(0, p.stock + delta),
-          updatedAt: new Date().toISOString(),
-        };
-      }
-      return p;
-    });
-    setProducts(updated);
-    saveStoredProducts(updated);
-  };
-
-  const handleExportCSV = () => {
-    const headers = ['Código', 'Nome', 'Categoria', 'Cód. Barras', 'Custo', 'Venda', 'Estoque', 'Mínimo', 'Unidade'];
-    const rows = products.map((p) => [
-      p.code,
-      `"${p.name.replace(/"/g, '""')}"`,
-      getCategoryName(p.category),
-      p.barcode,
-      p.costPrice.toFixed(2),
-      p.sellPrice.toFixed(2),
-      p.stock,
-      p.minStock,
-      p.unit,
-    ]);
-
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(';'), ...rows.map((e) => e.join(';'))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `estoque_deposito_odelot_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
   };
 
   const getCategoryName = (catId: string) => {
     const cat = categories.find((c) => c.id === catId);
     return cat ? cat.name : 'Geral';
   };
+
+  const handleExportCSV = async () => {
+    if (isExporting) return;
+    setIsExporting(true);
+    try {
+      let exportList = getStoredProducts();
+      if (exportList.length === 0) {
+        const snap = await getDocs(collection(db, COLLECTIONS.PRODUCTS));
+        exportList = snap.docs.map((d) => d.data() as Product);
+      }
+
+      const headers = ['Código', 'Nome', 'Categoria', 'Cód. Barras', 'Custo', 'Venda', 'Estoque', 'Mínimo', 'Unidade'];
+      const rows = exportList.map((p) => [
+        p.code,
+        `"${p.name.replace(/"/g, '""')}"`,
+        getCategoryName(p.category),
+        p.barcode,
+        p.costPrice.toFixed(2),
+        p.sellPrice.toFixed(2),
+        p.stock,
+        p.minStock,
+        p.unit,
+      ]);
+
+      const csvContent =
+        'data:text/csv;charset=utf-8,' +
+        [headers.join(';'), ...rows.map((e) => e.join(';'))].join('\n');
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `estoque_deposito_odelot_${new Date().toISOString().split('T')[0]}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const isSearching = Boolean(search.trim());
+  const totalPagesEstimate =
+    totalCount !== null && stockFilter === 'all'
+      ? Math.max(1, Math.ceil(totalCount / INVENTORY_PAGE_SIZE))
+      : null;
 
   return (
     <div className="flex-1 min-h-0 flex flex-col h-full overflow-hidden bg-[#f8fafc] dark:bg-[#070e1c] text-slate-900 dark:text-white max-w-xl mx-auto w-full transition-colors">
@@ -189,7 +350,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
          ======================================================== */}
       <div className="shrink-0 px-4 sm:px-5 pt-3 sm:pt-4 pb-3 space-y-3 bg-[#f8fafc] dark:bg-[#070e1c] border-b border-slate-200/80 dark:border-[#131f38] shadow-2xs z-10 transition-colors">
         
-        {/* 1. HEADER: Category Dropdown (where "Estoque" was) & Action Buttons */}
+        {/* 1. HEADER: Category Dropdown & Action Buttons */}
         <div className="flex items-center justify-between gap-2">
           {/* Category Dropdown Button (Fixed constant width) */}
           <div className="relative shrink-0">
@@ -236,11 +397,9 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                       <Layers className="w-3.5 h-3.5 opacity-70" />
                       <span>Todas as Categorias</span>
                     </div>
-                    <span className="text-[10px] opacity-80">{products.length}</span>
                   </button>
 
                   {categories.map((cat) => {
-                    const count = products.filter((p) => p.category === cat.id).length;
                     const isSelected = selectedCategory === cat.id;
 
                     return (
@@ -264,7 +423,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                           />
                           <span className="truncate">{cat.name}</span>
                         </div>
-                        <span className="text-[10px] opacity-80 shrink-0 ml-1">{count}</span>
                       </button>
                     );
                   })}
@@ -279,10 +437,15 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
             <button
               type="button"
               onClick={handleExportCSV}
-              className="w-10 h-10 rounded-2xl border border-slate-200 dark:border-[#1e2f52] bg-white dark:bg-[#0e172a] text-emerald-600 hover:bg-slate-50 dark:hover:bg-[#131f38] flex items-center justify-center transition-colors shadow-2xs"
+              disabled={isExporting}
+              className="w-10 h-10 rounded-2xl border border-slate-200 dark:border-[#1e2f52] bg-white dark:bg-[#0e172a] text-emerald-600 hover:bg-slate-50 dark:hover:bg-[#131f38] flex items-center justify-center transition-colors shadow-2xs disabled:opacity-60 cursor-pointer"
               title="Exportar planilha de estoque"
             >
-              <FileSpreadsheet className="w-5 h-5 stroke-[1.8]" />
+              {isExporting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileSpreadsheet className="w-5 h-5 stroke-[1.8]" />
+              )}
             </button>
 
             {/* Novo Button */}
@@ -309,7 +472,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por nome, código, barras ou intenção (ex: sem estoque, categoria)..."
+              placeholder="Buscar por nome, código ou código de barras..."
               className="w-full pl-10 pr-12 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0e172a] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#2563eb] shadow-2xs transition-colors"
             />
             {search && (
@@ -331,164 +494,228 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Active critical stock indicator bar if opened via Dashboard "Repor estoque" */}
+        {stockFilter === 'critical' && (
+          <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-900/60 text-xs">
+            <span className="font-bold text-orange-700 dark:text-orange-300 flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5" />
+              Exibindo apenas Estoque Crítico
+            </span>
+            <button
+              type="button"
+              onClick={() => handleSetStockFilter('all')}
+              className="text-[11px] font-bold text-orange-700 dark:text-orange-300 hover:underline cursor-pointer"
+            >
+              Mostrar todos
+            </button>
+          </div>
+        )}
       </div>
 
       {/* ========================================================
-          SCROLLABLE PRODUCT CARDS LIST
+          SCROLLABLE PRODUCT CARDS LIST (50 per page)
          ======================================================== */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3 space-y-3 pb-24 overscroll-contain">
-        {filteredProducts.length === 0 ? (
+      <div
+        ref={scrollContainerRef}
+        className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3 space-y-3 pb-24 overscroll-contain"
+      >
+        {isLoading ? (
+          <div className="py-16 text-center text-slate-400 dark:text-slate-500">
+            <Loader2 className="w-8 h-8 mx-auto mb-2 animate-spin text-[#2563eb]" />
+            <p className="text-xs font-bold">Carregando produtos...</p>
+          </div>
+        ) : products.length === 0 ? (
           <div className="py-16 text-center text-slate-400 dark:text-slate-500">
             <Package className="w-12 h-12 mx-auto mb-2 opacity-30" />
             <p className="text-xs font-bold">Nenhum produto encontrado</p>
           </div>
         ) : (
-          filteredProducts.map((product) => {
-            const profit = Math.max(0, product.sellPrice - product.costPrice);
-            const profitPct =
-              product.costPrice > 0
-                ? (profit / product.costPrice) * 100
-                : 100;
+          <>
+            {products.map((product) => {
+              const profit = Math.max(0, product.sellPrice - product.costPrice);
+              const profitPct =
+                product.costPrice > 0
+                  ? (profit / product.costPrice) * 100
+                  : 100;
 
-            return (
-              <div
-                key={product.id}
-                className={`p-3 rounded-2xl bg-white dark:bg-[#0e172a] border ${
-                  product.stock <= product.minStock
-                    ? 'border-orange-300 dark:border-orange-900/60 shadow-xs'
-                    : 'border-slate-200/90 dark:border-[#1a2846]'
-                } hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs transition-all space-y-2`}
-              >
-                {/* Top Info Row */}
-                <div className="flex items-start gap-2.5">
-                  {/* Photo with Click to Zoom or placeholder */}
-                  {product.imageUrl ? (
-                    <button
-                      type="button"
-                      onClick={() => setZoomedProduct(product)}
-                      className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-slate-200/80 dark:border-[#1e3056] group cursor-zoom-in active:scale-95 hover:border-blue-500 transition-all shadow-2xs"
-                      title="Clique para ampliar a imagem do produto"
-                    >
-                      <img
-                        src={product.imageUrl}
-                        alt={product.name}
-                        className="w-full h-full object-cover transition-transform group-hover:scale-105"
-                      />
-                      <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
-                        <ZoomIn className="w-4 h-4 stroke-[2.5]" />
-                      </div>
-                    </button>
-                  ) : (
-                    <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-[#131f38] border border-slate-200/80 dark:border-[#1e3056] text-slate-400 font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                      #{product.code}
-                    </div>
-                  )}
-
-                  {/* Info details */}
-                  <div className="flex-1 min-w-0">
-                    {/* Line 1: Name, Code badge, Category badge */}
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
-                        {product.name}
-                      </h3>
-                      <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-[#152342] text-slate-600 dark:text-slate-300 font-mono text-[10px] font-bold border border-slate-200/80 dark:border-[#1e3056]">
+              return (
+                <div
+                  key={product.id}
+                  className={`p-3 rounded-2xl bg-white dark:bg-[#0e172a] border ${
+                    product.stock <= product.minStock
+                      ? 'border-orange-300 dark:border-orange-900/60 shadow-xs'
+                      : 'border-slate-200/90 dark:border-[#1a2846]'
+                  } hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs transition-all space-y-2`}
+                >
+                  {/* Top Info Row */}
+                  <div className="flex items-start gap-2.5">
+                    {/* Photo with Click to Zoom or placeholder */}
+                    {product.imageUrl ? (
+                      <button
+                        type="button"
+                        onClick={() => setZoomedProduct(product)}
+                        className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-slate-200/80 dark:border-[#1e3056] group cursor-zoom-in active:scale-95 hover:border-blue-500 transition-all shadow-2xs"
+                        title="Clique para ampliar a imagem do produto"
+                      >
+                        <img
+                          src={product.imageUrl}
+                          alt={product.name}
+                          loading="lazy"
+                          className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                        />
+                        <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
+                          <ZoomIn className="w-4 h-4 stroke-[2.5]" />
+                        </div>
+                      </button>
+                    ) : (
+                      <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-[#131f38] border border-slate-200/80 dark:border-[#1e3056] text-slate-400 font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
                         #{product.code}
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-[#2563eb] dark:text-blue-400 text-[10px] font-bold">
-                        {getCategoryName(product.category)}
-                      </span>
-                    </div>
+                      </div>
+                    )}
 
-                    {/* Line 2: Venda & Custo */}
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono mt-0.5 flex items-center gap-1 flex-wrap">
-                      <span>Venda:</span>
-                      <span className="font-bold text-[#2563eb] dark:text-sky-400">
-                        {formatCurrency(product.sellPrice)}
-                      </span>
-                      <span>/ {product.unit.toUpperCase()}</span>
-                      <span className="mx-1 text-slate-300 dark:text-slate-700">•</span>
-                      <span>Custo: {formatCurrency(product.costPrice)}</span>
-                    </div>
-
-                    {/* Line 3: Lucro badge, Critical stock alert & EAN */}
-                    <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[11px]">
-                      <span className="px-1.5 py-0.5 rounded-md bg-[#f0fdf4] dark:bg-emerald-950/40 text-[#16a34a] dark:text-emerald-400 border border-[#bbf7d0] dark:border-emerald-900/50 font-bold text-[10px] inline-flex items-center">
-                        Lucro: {formatCurrency(profit)} ({profitPct.toFixed(1)}%)
-                      </span>
-                      {product.stock <= product.minStock && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-orange-50 dark:bg-orange-950/50 text-[#c2410c] dark:text-orange-400 border border-orange-200 dark:border-orange-900/50 font-bold text-[10px] inline-flex items-center gap-1">
-                          <AlertTriangle className="w-2.5 h-2.5 stroke-[2.2]" />
-                          {product.stock === 0 ? 'Esgotado' : `Estoque Crítico (Mín: ${product.minStock})`}
+                    {/* Info details */}
+                    <div className="flex-1 min-w-0">
+                      {/* Line 1: Name, Code badge, Category badge */}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                          {product.name}
+                        </h3>
+                        <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-[#152342] text-slate-600 dark:text-slate-300 font-mono text-[10px] font-bold border border-slate-200/80 dark:border-[#1e3056]">
+                          #{product.code}
                         </span>
-                      )}
-                      <span className="text-slate-300 dark:text-slate-700">•</span>
-                      <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                        EAN : {product.barcode || 'Não cadastrado'}
+                        <span className="px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-[#2563eb] dark:text-blue-400 text-[10px] font-bold">
+                          {getCategoryName(product.category)}
+                        </span>
+                      </div>
+
+                      {/* Line 2: Venda & Custo */}
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono mt-0.5 flex items-center gap-1 flex-wrap">
+                        <span>Venda:</span>
+                        <span className="font-bold text-[#2563eb] dark:text-sky-400">
+                          {formatCurrency(product.sellPrice)}
+                        </span>
+                        <span>/ {product.unit.toUpperCase()}</span>
+                        <span className="mx-1 text-slate-300 dark:text-slate-700">•</span>
+                        <span>Custo: {formatCurrency(product.costPrice)}</span>
+                      </div>
+
+                      {/* Line 3: Lucro badge, Critical stock alert & EAN */}
+                      <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[11px]">
+                        <span className="px-1.5 py-0.5 rounded-md bg-[#f0fdf4] dark:bg-emerald-950/40 text-[#16a34a] dark:text-emerald-400 border border-[#bbf7d0] dark:border-emerald-900/50 font-bold text-[10px] inline-flex items-center">
+                          Lucro: {formatCurrency(profit)} ({profitPct.toFixed(1)}%)
+                        </span>
+                        {product.stock <= product.minStock && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-orange-50 dark:bg-orange-950/50 text-[#c2410c] dark:text-orange-400 border border-orange-200 dark:border-orange-900/50 font-bold text-[10px] inline-flex items-center gap-1">
+                            <AlertTriangle className="w-2.5 h-2.5 stroke-[2.2]" />
+                            {product.stock === 0 ? 'Esgotado' : `Estoque Crítico (Mín: ${product.minStock})`}
+                          </span>
+                        )}
+                        <span className="text-slate-300 dark:text-slate-700">•</span>
+                        <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                          EAN : {product.barcode || 'Não cadastrado'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Bottom Row: Quick Stock & Edit/Delete Buttons */}
+                  <div className="pt-2 border-t border-slate-100 dark:border-[#16233d] flex items-center justify-between gap-2">
+                    {/* Stock Display (Only Quantity) */}
+                    <div className="flex items-center gap-2">
+                      <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                        ESTOQUE
                       </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMovementProduct(product);
+                          setMovementInitialType('in');
+                        }}
+                        className="px-2.5 h-6 rounded-lg border border-blue-200/80 dark:border-blue-900/60 bg-[#f0f6ff] dark:bg-[#111e3b] text-center text-xs font-bold text-slate-900 dark:text-white font-mono hover:bg-blue-100/70 dark:hover:bg-[#182950] transition-colors cursor-pointer flex items-center justify-center shadow-2xs"
+                        title="Clique para movimentar estoque"
+                      >
+                        {product.stock} {product.unit.toUpperCase()}
+                      </button>
+                    </div>
+
+                    {/* Actions: Stock Movement, Edit & Delete */}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMovementProduct(product);
+                          setMovementInitialType('in');
+                        }}
+                        className="w-7.5 h-7.5 rounded-lg border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0c1527] text-slate-600 dark:text-slate-300 hover:text-[#2563eb] hover:bg-blue-50 dark:hover:bg-[#152342] flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
+                        title="Movimentação de estoque"
+                      >
+                        <ArrowDownUp className="w-3.5 h-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingProduct(product);
+                          setShowProductModal(true);
+                        }}
+                        className="w-7.5 h-7.5 rounded-lg border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0c1527] text-slate-600 dark:text-slate-300 hover:text-[#2563eb] hover:bg-blue-50 dark:hover:bg-[#152342] flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
+                        title="Editar produto"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setProductToDelete(product)}
+                        className="w-7.5 h-7.5 rounded-lg border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0c1527] text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center justify-center transition-colors shadow-2xs"
+                        title="Excluir produto"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                 </div>
+              );
+            })}
 
-                {/* Bottom Row: Quick Stock Stepper & Edit/Delete Buttons */}
-                <div className="pt-2 border-t border-slate-100 dark:border-[#16233d] flex items-center justify-between gap-2">
-                  {/* Stock Display (Only Quantity) */}
-                  <div className="flex items-center gap-2">
-                    <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                      ESTOQUE
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setMovementProduct(product);
-                        setMovementInitialType('in');
-                      }}
-                      className="px-2.5 h-6 rounded-lg border border-blue-200/80 dark:border-blue-900/60 bg-[#f0f6ff] dark:bg-[#111e3b] text-center text-xs font-bold text-slate-900 dark:text-white font-mono hover:bg-blue-100/70 dark:hover:bg-[#182950] transition-colors cursor-pointer flex items-center justify-center shadow-2xs"
-                      title="Clique para movimentar estoque"
-                    >
-                      {product.stock} {product.unit.toUpperCase()}
-                    </button>
-                  </div>
+            {/* Pagination Controls (50 products per page) */}
+            {!isSearching && (pageIndex > 0 || hasMore) && (
+              <div className="pt-2 flex items-center justify-between gap-2 bg-white dark:bg-[#0e172a] border border-slate-200 dark:border-[#1a2846] rounded-2xl px-3 py-2 shadow-2xs">
+                <button
+                  type="button"
+                  onClick={handlePrevPage}
+                  disabled={pageIndex === 0 || isLoading}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#1e2f52] text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#152342] disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  <span>Anterior</span>
+                </button>
 
-                  {/* Actions: Stock Movement, Edit & Delete */}
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMovementProduct(product);
-                        setMovementInitialType('in');
-                      }}
-                      className="w-7.5 h-7.5 rounded-lg border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0c1527] text-slate-600 dark:text-slate-300 hover:text-[#2563eb] hover:bg-blue-50 dark:hover:bg-[#152342] flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
-                      title="Movimentação de estoque"
-                    >
-                      <ArrowDownUp className="w-3.5 h-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingProduct(product);
-                        setShowProductModal(true);
-                      }}
-                      className="w-7.5 h-7.5 rounded-lg border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0c1527] text-slate-600 dark:text-slate-300 hover:text-[#2563eb] hover:bg-blue-50 dark:hover:bg-[#152342] flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
-                      title="Editar produto"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setProductToDelete(product)}
-                      className="w-7.5 h-7.5 rounded-lg border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0c1527] text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center justify-center transition-colors shadow-2xs"
-                      title="Excluir produto"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                <div className="text-center">
+                  <span className="text-xs font-black text-slate-800 dark:text-white block">
+                    Página {pageIndex + 1}
+                    {totalPagesEstimate !== null ? ` de ${totalPagesEstimate}` : ''}
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-medium">
+                    {products.length} exibidos
+                    {totalCount !== null && stockFilter === 'all' ? ` • ${totalCount} total` : ''}
+                  </span>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={handleNextPage}
+                  disabled={!hasMore || isLoading}
+                  className="px-3 py-1.5 rounded-xl bg-[#2563eb] hover:bg-blue-600 text-white text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
+                >
+                  <span>Próxima</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
               </div>
-            );
-          })
+            )}
+          </>
         )}
       </div>
 
@@ -498,7 +725,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
         onClose={() => {
           setShowProductModal(false);
           setEditingProduct(null);
-          setProducts(getStoredProducts());
         }}
         onSave={handleSaveProduct}
         categories={categories}

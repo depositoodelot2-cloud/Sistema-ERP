@@ -6,6 +6,7 @@ import {
   Database,
   Download,
   Edit2,
+  FileSpreadsheet,
   Plus,
   Printer,
   RefreshCw,
@@ -30,6 +31,7 @@ import { StandardizeNamesModal } from '../components/StandardizeNamesModal';
 import { UserFormModal } from '../components/UserFormModal';
 import { useAuth } from '../hooks/useAuth';
 import { Category, Customer, Operator, Sale, StoreSettings } from '../types';
+import { exportProductsToExcel, importProductsFromExcel } from '../utils/excelExport';
 import { formatCurrency, formatDocument, formatPhone } from '../utils/formatters';
 import { filterAndRankCustomers } from '../utils/semanticSearch';
 import {
@@ -283,6 +285,41 @@ export const MorePage: React.FC = () => {
 
     setBackupMessage('Backup exportado com sucesso!');
     setTimeout(() => setBackupMessage(null), 3000);
+  };
+
+  // Export Products to Excel (.xlsx)
+  const handleExportExcel = () => {
+    try {
+      exportProductsToExcel();
+      setBackupMessage('Planilha de produtos (.xlsx) exportada com sucesso!');
+    } catch {
+      setBackupMessage('Erro ao gerar arquivo Excel. Tente novamente.');
+    }
+    setTimeout(() => setBackupMessage(null), 3500);
+  };
+
+  // Import Products from Excel (.xlsx / .xls / .csv) into Stock
+  const handleImportExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const result = await importProductsFromExcel(file);
+      const parts: string[] = [];
+      if (result.createdCount > 0) {
+        parts.push(`${result.createdCount} ${result.createdCount === 1 ? 'novo' : 'novos'}`);
+      }
+      if (result.updatedCount > 0) {
+        parts.push(`${result.updatedCount} ${result.updatedCount === 1 ? 'atualizado' : 'atualizados'}`);
+      }
+      setBackupMessage(`Produtos importados para o Estoque: ${parts.join(' e ')}!`);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'Verifique o formato da planilha.';
+      setBackupMessage(`Erro ao importar Excel: ${detail}`);
+    } finally {
+      e.target.value = '';
+      setTimeout(() => setBackupMessage(null), 4500);
+    }
   };
 
   // Import Backup JSON
@@ -1055,11 +1092,55 @@ export const MorePage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleExportBackup}
-                className="px-3.5 py-2 rounded-xl bg-[#2563eb] text-white text-xs font-bold hover:bg-blue-600 flex items-center gap-1.5 shrink-0 shadow-xs active:scale-95 transition-all"
+                className="px-3.5 py-2 rounded-xl bg-[#2563eb] text-white text-xs font-bold hover:bg-blue-600 flex items-center gap-1.5 shrink-0 shadow-xs active:scale-95 transition-all cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Exportar</span>
               </button>
+            </div>
+
+            {/* Export Products to Excel (.xlsx) */}
+            <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50">
+              <div>
+                <h4 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>Exportar Produtos em Excel (.xlsx)</span>
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  Baixe somente a lista de produtos cadastrados em planilha Excel
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 shadow-xs active:scale-95 transition-all cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Exportar Excel</span>
+              </button>
+            </div>
+
+            {/* Import Products from Excel (.xlsx / .xls / .csv) */}
+            <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50">
+              <div>
+                <h4 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <Upload className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>Importar Produtos do Excel para o Estoque</span>
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  Carregue uma planilha (.xlsx, .xls ou .csv) para cadastrar ou atualizar produtos no estoque
+                </p>
+              </div>
+              <label className="px-3.5 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-50 dark:hover:bg-emerald-900/40 flex items-center gap-1.5 shrink-0 shadow-xs cursor-pointer active:scale-95 transition-all">
+                <Upload className="w-3.5 h-3.5" />
+                <span>Importar Excel</span>
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  onChange={handleImportExcel}
+                  className="hidden"
+                />
+              </label>
             </div>
 
             {/* Padronizar Nomes */}
