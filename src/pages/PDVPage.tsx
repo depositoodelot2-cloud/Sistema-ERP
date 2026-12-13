@@ -39,7 +39,7 @@ import {
 } from '../lib/localProductCache';
 import { getProductImageSpec } from '../lib/storageImageService';
 import { Category, Product, Sale } from '../types';
-import { formatCurrency, formatNumber } from '../utils/formatters';
+import { formatCurrency, formatNumber, formatProductCode } from '../utils/formatters';
 import { getStoredCategories } from '../utils/storage';
 
 const PDV_PAGE_SIZE = 50;
@@ -53,16 +53,24 @@ export const PDVPage: React.FC = () => {
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
 
-  // Pagination & Loading state (never loads all 6,577 products on open)
+  // Infinite scroll & Loading state (never loads all 6,577 products on open)
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [hasMore, setHasMore] = useState<boolean>(false);
-  const [lastDoc, setLastDoc] = useState<QueryDocumentSnapshot | null>(null);
   const [totalCatalogCount, setTotalCatalogCount] = useState<number | null>(null);
   const [searchTotalCount, setSearchTotalCount] = useState<number | null>(null);
 
   const listRequestIdRef = useRef<number>(0);
   const lastExecutedSearchRef = useRef<string>('');
+  const lastDocRef = useRef<QueryDocumentSnapshot | null>(null);
+  const isLoadingMoreRef = useRef<boolean>(false);
+  const productsLengthRef = useRef<number>(0);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    productsLengthRef.current = products.length;
+  }, [products]);
 
   const {
     items,
@@ -120,9 +128,11 @@ export const PDVPage: React.FC = () => {
   const loadInitialCategoryPage = useCallback(
     async (category: string) => {
       const reqId = ++listRequestIdRef.current;
+      isLoadingMoreRef.current = false;
+      setIsLoadingMore(false);
       setIsLoading(true);
       setHasMore(false);
-      setLastDoc(null);
+      lastDocRef.current = null;
       setSearchTotalCount(null);
 
       const [pageRes, countRes] = await Promise.all([
@@ -138,8 +148,9 @@ export const PDVPage: React.FC = () => {
 
       if (reqId !== listRequestIdRef.current) return;
 
+      productsLengthRef.current = pageRes.items.length;
       setProducts(pageRes.items);
-      setLastDoc(pageRes.lastDoc);
+      lastDocRef.current = pageRes.lastDoc;
       setHasMore(pageRes.hasMore);
       if (pageRes.totalCount !== undefined) {
         setTotalCatalogCount(pageRes.totalCount);
@@ -148,59 +159,75 @@ export const PDVPage: React.FC = () => {
       }
       setIsLoading(false);
       hydratePageImages(pageRes.items);
+
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = 0;
+      }
     },
     [hydratePageImages]
   );
 
-  const handleLoadMore = async () => {
-    if (isLoadingMore || !hasMore) return;
+  const handleLoadMore = useCallback(async () => {
+    if (isLoadingMoreRef.current || isLoading || !hasMore) return;
+    isLoadingMoreRef.current = true;
     setIsLoadingMore(true);
+
     const reqId = listRequestIdRef.current;
     const trimmed = searchQuery.trim();
+    const currentOffset = productsLengthRef.current;
 
-    if (trimmed) {
-      const res = await searchProductsPaginated({
-        queryText: trimmed,
-        category: selectedCategory,
-        offset: products.length,
+    try {
+      if (trimmed) {
+        const res = await searchProductsPaginated({
+          queryText: trimmed,
+          category: selectedCategory,
+          offset: currentOffset,
+          pageSize: PDV_PAGE_SIZE,
+          isCancelled: () => reqId !== listRequestIdRef.current,
+        });
+
+        if (reqId !== listRequestIdRef.current) return;
+
+        setProducts((prev) => {
+          const existingIds = new Set(prev.map((p) => p.id));
+          const fresh = res.items.filter((p) => !existingIds.has(p.id));
+          const next = [...prev, ...fresh];
+          productsLengthRef.current = next.length;
+          return next;
+        });
+        setHasMore(res.hasMore);
+        setSearchTotalCount(res.totalMatches);
+        hydratePageImages(res.items);
+        return;
+      }
+
+      const pageRes = await fetchProductsPage({
         pageSize: PDV_PAGE_SIZE,
-        isCancelled: () => reqId !== listRequestIdRef.current,
+        category: selectedCategory,
+        stockFilter: 'all',
+        afterDoc: lastDocRef.current,
+        localOffset: currentOffset,
       });
 
       if (reqId !== listRequestIdRef.current) return;
 
       setProducts((prev) => {
         const existingIds = new Set(prev.map((p) => p.id));
-        const fresh = res.items.filter((p) => !existingIds.has(p.id));
-        return [...prev, ...fresh];
+        const fresh = pageRes.items.filter((p) => !existingIds.has(p.id));
+        const next = [...prev, ...fresh];
+        productsLengthRef.current = next.length;
+        return next;
       });
-      setHasMore(res.hasMore);
-      setSearchTotalCount(res.totalMatches);
-      setIsLoadingMore(false);
-      hydratePageImages(res.items);
-      return;
+      lastDocRef.current = pageRes.lastDoc;
+      setHasMore(pageRes.hasMore);
+      hydratePageImages(pageRes.items);
+    } finally {
+      if (reqId === listRequestIdRef.current) {
+        isLoadingMoreRef.current = false;
+        setIsLoadingMore(false);
+      }
     }
-
-    const pageRes = await fetchProductsPage({
-      pageSize: PDV_PAGE_SIZE,
-      category: selectedCategory,
-      stockFilter: 'all',
-      afterDoc: lastDoc,
-      localOffset: products.length,
-    });
-
-    if (reqId !== listRequestIdRef.current) return;
-
-    setProducts((prev) => {
-      const existingIds = new Set(prev.map((p) => p.id));
-      const fresh = pageRes.items.filter((p) => !existingIds.has(p.id));
-      return [...prev, ...fresh];
-    });
-    setLastDoc(pageRes.lastDoc);
-    setHasMore(pageRes.hasMore);
-    setIsLoadingMore(false);
-    hydratePageImages(pageRes.items);
-  };
+  }, [isLoading, hasMore, searchQuery, selectedCategory, hydratePageImages]);
 
   // Debounced search & category loading with stale-request cancellation
   useEffect(() => {
@@ -220,8 +247,11 @@ export const PDVPage: React.FC = () => {
 
     const reqId = ++listRequestIdRef.current;
     let cancelled = false;
+    isLoadingMoreRef.current = false;
+    setIsLoadingMore(false);
     setIsLoading(true);
     setHasMore(false);
+    lastDocRef.current = null;
 
     const timer = window.setTimeout(async () => {
       const res = await searchProductsPaginated({
@@ -235,11 +265,16 @@ export const PDVPage: React.FC = () => {
       if (cancelled || reqId !== listRequestIdRef.current) return;
 
       lastExecutedSearchRef.current = searchKey;
+      productsLengthRef.current = res.items.length;
       setProducts(res.items);
       setHasMore(res.hasMore);
       setSearchTotalCount(res.totalMatches);
       setIsLoading(false);
       hydratePageImages(res.items);
+
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = 0;
+      }
     }, SEARCH_DEBOUNCE_MS);
 
     return () => {
@@ -247,6 +282,32 @@ export const PDVPage: React.FC = () => {
       window.clearTimeout(timer);
     };
   }, [searchQuery, selectedCategory, loadInitialCategoryPage, hydratePageImages]);
+
+  // Automatic infinite scroll via IntersectionObserver (loads next 50 near end of list)
+  useEffect(() => {
+    if (isLoading || !hasMore || isLoadingMore) return;
+    const rootEl = scrollContainerRef.current;
+    const sentinelEl = loadMoreSentinelRef.current;
+    if (!rootEl || !sentinelEl) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void handleLoadMore();
+        }
+      },
+      {
+        root: rootEl,
+        rootMargin: '250px',
+        threshold: 0.01,
+      }
+    );
+
+    observer.observe(sentinelEl);
+    return () => {
+      observer.disconnect();
+    };
+  }, [isLoading, hasMore, isLoadingMore, products.length, handleLoadMore]);
 
   // Barcode scan handler (prioritizes exact lookup in Firestore without loading catalog)
   const handleBarcodeScanned = useCallback(
@@ -622,11 +683,14 @@ export const PDVPage: React.FC = () => {
       {/* ========================================================
           SCROLLABLE PRODUCTS AREA: ONLY THIS AREA SCROLLS!
          ======================================================== */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-28 pt-2 space-y-2 pr-1.5 scrollbar-thin overscroll-contain">
+      <div
+        ref={scrollContainerRef}
+        className="flex-1 min-h-0 overflow-y-auto px-3 pb-28 pt-2 space-y-2 pr-1.5 scrollbar-thin overscroll-contain"
+      >
         {isLoading ? (
           <div className="py-16 text-center text-slate-400 dark:text-slate-500">
             <Loader2 className="w-8 h-8 mx-auto mb-2 animate-spin text-[#2563eb]" />
-            <p className="text-xs font-bold">Buscando produtos...</p>
+            <p className="text-xs font-bold">Carregando...</p>
           </div>
         ) : products.length === 0 ? (
           <div className="py-16 text-center text-slate-500">
@@ -693,14 +757,14 @@ export const PDVPage: React.FC = () => {
                     </div>
                   ) : (
                     <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-[#111d38] border border-slate-200 dark:border-[#1e3058] text-slate-500 dark:text-slate-400 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
-                      #{product.code}
+                      {formatProductCode(product.code)}
                     </div>
                   )}
 
                   {/* Product Info */}
                   <div className="flex-1 min-w-0">
                     <span className="text-[10px] font-mono text-slate-400 block leading-tight">
-                      ##{product.code}
+                      {formatProductCode(product.code)}
                     </span>
                     <h3 className="text-xs sm:text-sm font-black text-slate-800 dark:text-white block truncate leading-tight">
                       {product.name}
@@ -831,7 +895,7 @@ export const PDVPage: React.FC = () => {
 
                   <div>
                     <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono mb-1">
-                      <span>##{product.code}</span>
+                      <span>{formatProductCode(product.code)}</span>
                       {isInCart && (
                         <button
                           type="button"
@@ -922,19 +986,15 @@ export const PDVPage: React.FC = () => {
           </div>
         )}
 
-        {/* Load More Button (50 per batch, works for catalog and search) */}
-        {!isLoading && hasMore && (
-          <div className="pt-2 flex justify-center">
-            <button
-              type="button"
-              onClick={handleLoadMore}
-              disabled={isLoadingMore}
-              className="px-4 py-2 rounded-2xl bg-white dark:bg-[#0e172a] border border-slate-200 dark:border-[#1e2f52] text-xs font-bold text-[#2563eb] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-[#152342] flex items-center gap-2 shadow-2xs transition-all cursor-pointer disabled:opacity-60"
-            >
-              {isLoadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{isLoadingMore ? 'Carregando...' : 'Carregar mais 50 produtos'}</span>
-            </button>
+        {/* Infinite Scroll Sentinel & Loading Indicator */}
+        {!isLoading && isLoadingMore && (
+          <div className="py-3 flex items-center justify-center gap-2 text-xs font-bold text-[#2563eb] dark:text-blue-400">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>Carregando...</span>
           </div>
+        )}
+        {!isLoading && hasMore && (
+          <div ref={loadMoreSentinelRef} className="h-4 w-full shrink-0" aria-hidden="true" />
         )}
       </div>
 

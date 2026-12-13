@@ -4,8 +4,6 @@ import {
   ArrowDownUp,
   Barcode,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Edit2,
   FileSpreadsheet,
   Layers,
@@ -51,7 +49,7 @@ import {
 } from '../lib/localProductCache';
 import { getProductImageSpec } from '../lib/storageImageService';
 import { Category, Product, StockMovementType } from '../types';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, formatProductCode } from '../utils/formatters';
 import {
   deleteSingleProductLocalAndCloud,
   getStoredCategories,
@@ -76,14 +74,11 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const [search, setSearch] = useState('');
   const [stockFilter, setStockFilter] = useState<'all' | 'critical'>(initialFilter);
 
-  // Pagination & Loading state (50 items/page with limit() & startAfter())
+  // Infinite scroll & Loading state (50 items at a time with limit() & startAfter())
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [pageIndex, setPageIndex] = useState<number>(0);
-  const [pageCursors, setPageCursors] = useState<Array<QueryDocumentSnapshot | null>>([null]);
-  const [lastDoc, setLastDoc] = useState<QueryDocumentSnapshot | null>(null);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [hasMore, setHasMore] = useState<boolean>(false);
   const [totalCount, setTotalCount] = useState<number | null>(null);
-  const [searchPageIndex, setSearchPageIndex] = useState<number>(0);
   const [searchTotalCount, setSearchTotalCount] = useState<number | null>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
 
@@ -92,7 +87,15 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
   const requestIdRef = useRef<number>(0);
   const lastExecutedSearchRef = useRef<string>('');
+  const lastDocRef = useRef<QueryDocumentSnapshot | null>(null);
+  const isLoadingMoreRef = useRef<boolean>(false);
+  const productsLengthRef = useRef<number>(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    productsLengthRef.current = products.length;
+  }, [products]);
 
   // Sync if initialFilter changes externally (e.g. clicked "Repor estoque" in Dashboard)
   useEffect(() => {
@@ -124,37 +127,35 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     });
   }, []);
 
-  // Load a specific page (0-based) of 50 products
-  const loadPage = useCallback(
-    async (
-      targetPageIndex: number,
-      cursor: QueryDocumentSnapshot | null,
-      category: string,
-      filter: 'all' | 'critical',
-      alsoFetchCount: boolean = false
-    ) => {
+  // Load initial batch of 50 products when category or stockFilter changes (when search is empty)
+  const loadInitialPage = useCallback(
+    async (category: string, filter: 'all' | 'critical') => {
       const reqId = ++requestIdRef.current;
+      isLoadingMoreRef.current = false;
+      setIsLoadingMore(false);
       setIsLoading(true);
+      setHasMore(false);
+      lastDocRef.current = null;
+      setSearchTotalCount(null);
 
       const pagePromise = fetchProductsPage({
         pageSize: INVENTORY_PAGE_SIZE,
         category,
         stockFilter: filter,
-        afterDoc: cursor,
-        localOffset: targetPageIndex * INVENTORY_PAGE_SIZE,
+        afterDoc: null,
+        localOffset: 0,
       });
 
-      const countPromise =
-        alsoFetchCount && filter === 'all' ? fetchProductsCount(category) : Promise.resolve(null);
+      const countPromise = filter === 'all' ? fetchProductsCount(category) : Promise.resolve(null);
 
       const [pageRes, countRes] = await Promise.all([pagePromise, countPromise]);
 
       if (reqId !== requestIdRef.current) return;
 
+      productsLengthRef.current = pageRes.items.length;
       setProducts(pageRes.items);
-      setLastDoc(pageRes.lastDoc);
+      lastDocRef.current = pageRes.lastDoc;
       setHasMore(pageRes.hasMore);
-      setPageIndex(targetPageIndex);
       if (pageRes.totalCount !== undefined) {
         setTotalCount(pageRes.totalCount);
       } else if (countRes !== null) {
@@ -170,44 +171,40 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     [hydratePageImages]
   );
 
-  // Reset pagination & load Page 1 whenever category or stockFilter changes (when search is empty)
+  // Load initial 50 items whenever category, stockFilter, or empty search resets
   useEffect(() => {
     const trimmed = search.trim();
     if (trimmed) return;
 
     lastExecutedSearchRef.current = '';
-    setSearchPageIndex(0);
     setSearchTotalCount(null);
-    setPageCursors([null]);
-    loadPage(0, null, selectedCategory, stockFilter, true);
-  }, [selectedCategory, stockFilter, search, loadPage]);
+    loadInitialPage(selectedCategory, stockFilter);
+  }, [selectedCategory, stockFilter, search, loadInitialPage]);
 
-  // Reset search page index to 0 when search text/category/filter changes
-  useEffect(() => {
-    setSearchPageIndex(0);
-  }, [search, selectedCategory, stockFilter]);
-
-  // Debounced search with 50-item pagination, stale-request cancellation, and duplicate-query guard
+  // Debounced search querying ALL products with 50-item batches & stale-request cancellation
   useEffect(() => {
     const trimmed = search.trim();
     if (!trimmed) return;
 
-    const searchKey = `${selectedCategory}::${stockFilter}::${searchPageIndex}::${trimmed}`;
+    const searchKey = `${selectedCategory}::${stockFilter}::${trimmed}`;
     if (lastExecutedSearchRef.current === searchKey) {
       return;
     }
 
     const reqId = ++requestIdRef.current;
     let cancelled = false;
+    isLoadingMoreRef.current = false;
+    setIsLoadingMore(false);
     setIsLoading(true);
     setHasMore(false);
+    lastDocRef.current = null;
 
     const timer = window.setTimeout(async () => {
       const res = await searchProductsPaginated({
         queryText: trimmed,
         category: selectedCategory,
         stockFilter,
-        offset: searchPageIndex * INVENTORY_PAGE_SIZE,
+        offset: 0,
         pageSize: INVENTORY_PAGE_SIZE,
         isCancelled: () => cancelled || reqId !== requestIdRef.current,
       });
@@ -215,6 +212,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       if (cancelled || reqId !== requestIdRef.current) return;
 
       lastExecutedSearchRef.current = searchKey;
+      productsLengthRef.current = res.items.length;
       setProducts(res.items);
       setHasMore(res.hasMore);
       setSearchTotalCount(res.totalMatches);
@@ -230,7 +228,97 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [search, selectedCategory, stockFilter, searchPageIndex, hydratePageImages]);
+  }, [search, selectedCategory, stockFilter, hydratePageImages]);
+
+  // Load next 50 items automatically for infinite scroll (Firestore startAfter or full-catalog search offset)
+  const handleLoadMore = useCallback(async () => {
+    if (isLoadingMoreRef.current || isLoading || !hasMore) return;
+    isLoadingMoreRef.current = true;
+    setIsLoadingMore(true);
+
+    const reqId = requestIdRef.current;
+    const trimmed = search.trim();
+    const currentOffset = productsLengthRef.current;
+
+    try {
+      if (trimmed) {
+        const res = await searchProductsPaginated({
+          queryText: trimmed,
+          category: selectedCategory,
+          stockFilter,
+          offset: currentOffset,
+          pageSize: INVENTORY_PAGE_SIZE,
+          isCancelled: () => reqId !== requestIdRef.current,
+        });
+
+        if (reqId !== requestIdRef.current) return;
+
+        setProducts((prev) => {
+          const existingIds = new Set(prev.map((p) => p.id));
+          const fresh = res.items.filter((p) => !existingIds.has(p.id));
+          const next = [...prev, ...fresh];
+          productsLengthRef.current = next.length;
+          return next;
+        });
+        setHasMore(res.hasMore);
+        setSearchTotalCount(res.totalMatches);
+        hydratePageImages(res.items);
+        return;
+      }
+
+      const pageRes = await fetchProductsPage({
+        pageSize: INVENTORY_PAGE_SIZE,
+        category: selectedCategory,
+        stockFilter,
+        afterDoc: lastDocRef.current,
+        localOffset: currentOffset,
+      });
+
+      if (reqId !== requestIdRef.current) return;
+
+      setProducts((prev) => {
+        const existingIds = new Set(prev.map((p) => p.id));
+        const fresh = pageRes.items.filter((p) => !existingIds.has(p.id));
+        const next = [...prev, ...fresh];
+        productsLengthRef.current = next.length;
+        return next;
+      });
+      lastDocRef.current = pageRes.lastDoc;
+      setHasMore(pageRes.hasMore);
+      hydratePageImages(pageRes.items);
+    } finally {
+      if (reqId === requestIdRef.current) {
+        isLoadingMoreRef.current = false;
+        setIsLoadingMore(false);
+      }
+    }
+  }, [isLoading, hasMore, search, selectedCategory, stockFilter, hydratePageImages]);
+
+  // Automatic infinite scroll via IntersectionObserver near end of list
+  useEffect(() => {
+    if (isLoading || !hasMore || isLoadingMore) return;
+    const rootEl = scrollContainerRef.current;
+    const sentinelEl = loadMoreSentinelRef.current;
+    if (!rootEl || !sentinelEl) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void handleLoadMore();
+        }
+      },
+      {
+        root: rootEl,
+        rootMargin: '250px',
+        threshold: 0.01,
+      }
+    );
+
+    observer.observe(sentinelEl);
+    return () => {
+      observer.disconnect();
+    };
+  }, [isLoading, hasMore, isLoadingMore, products.length, handleLoadMore]);
 
   // Listen to targeted single-product & category events (never reloads all 6,577 items)
   useEffect(() => {
@@ -274,14 +362,20 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       }
       const trimmed = search.trim();
       if (trimmed) {
+        const reqId = ++requestIdRef.current;
+        isLoadingMoreRef.current = false;
+        setIsLoadingMore(false);
         lastExecutedSearchRef.current = '';
         void searchProductsPaginated({
           queryText: trimmed,
           category: selectedCategory,
           stockFilter,
-          offset: searchPageIndex * INVENTORY_PAGE_SIZE,
+          offset: 0,
           pageSize: INVENTORY_PAGE_SIZE,
+          isCancelled: () => reqId !== requestIdRef.current,
         }).then((res) => {
+          if (reqId !== requestIdRef.current) return;
+          productsLengthRef.current = res.items.length;
           setProducts(res.items);
           setHasMore(res.hasMore);
           setSearchTotalCount(res.totalMatches);
@@ -303,36 +397,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       window.removeEventListener('odelot_product_deleted', handleProductDeleted);
       window.removeEventListener('odelot_product_cache_updated', handleCacheUpdated);
     };
-  }, [selectedCategory, stockFilter, search, searchPageIndex, hydratePageImages]);
-
-  const handleNextPage = () => {
-    if (isLoading || !hasMore) return;
-    if (search.trim()) {
-      setSearchPageIndex((prev) => prev + 1);
-      return;
-    }
-    const nextIndex = pageIndex + 1;
-    if (isLocalProductCacheReady()) {
-      loadPage(nextIndex, null, selectedCategory, stockFilter, false);
-      return;
-    }
-    if (!lastDoc) return;
-    const nextCursors = [...pageCursors.slice(0, nextIndex), lastDoc];
-    setPageCursors(nextCursors);
-    loadPage(nextIndex, lastDoc, selectedCategory, stockFilter, false);
-  };
-
-  const handlePrevPage = () => {
-    if (isLoading) return;
-    if (search.trim()) {
-      if (searchPageIndex > 0) setSearchPageIndex((prev) => prev - 1);
-      return;
-    }
-    if (pageIndex <= 0) return;
-    const prevIndex = pageIndex - 1;
-    const prevCursor = pageCursors[prevIndex] ?? null;
-    loadPage(prevIndex, prevCursor, selectedCategory, stockFilter, false);
-  };
+  }, [selectedCategory, stockFilter, search, hydratePageImages]);
 
   const activeCategory = categories.find((c) => c.id === selectedCategory);
   const activeCategoryName = activeCategory ? activeCategory.name : 'Todas as Categorias';
@@ -365,7 +430,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       // Save ONLY the newly created product
       saveSingleProductLocalAndCloud(newProduct);
       clearProductSearchCache();
-      setProducts((prev) => [newProduct, ...prev.slice(0, INVENTORY_PAGE_SIZE - 1)]);
+      setProducts((prev) => [newProduct, ...prev]);
       setTotalCount((prev) => (prev !== null ? prev + 1 : prev));
     }
     setShowProductModal(false);
@@ -443,12 +508,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   };
 
   const isSearching = Boolean(search.trim());
-  const activePageIndex = isSearching ? searchPageIndex : pageIndex;
   const activeTotalCount = isSearching ? searchTotalCount : totalCount;
-  const totalPagesEstimate =
-    activeTotalCount !== null && (isSearching || stockFilter === 'all' || isLocalProductCacheReady())
-      ? Math.max(1, Math.ceil(activeTotalCount / INVENTORY_PAGE_SIZE))
-      : null;
 
   return (
     <div className="flex-1 min-h-0 flex flex-col h-full overflow-hidden bg-[#f8fafc] dark:bg-[#070e1c] text-slate-900 dark:text-white max-w-xl mx-auto w-full transition-colors">
@@ -622,7 +682,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       </div>
 
       {/* ========================================================
-          SCROLLABLE PRODUCT CARDS LIST (50 per page)
+          SCROLLABLE PRODUCT CARDS LIST (infinite scroll, 50/batch)
          ======================================================== */}
       <div
         ref={scrollContainerRef}
@@ -631,7 +691,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
         {isLoading ? (
           <div className="py-16 text-center text-slate-400 dark:text-slate-500">
             <Loader2 className="w-8 h-8 mx-auto mb-2 animate-spin text-[#2563eb]" />
-            <p className="text-xs font-bold">Carregando produtos...</p>
+            <p className="text-xs font-bold">Carregando...</p>
           </div>
         ) : products.length === 0 ? (
           <div className="py-16 text-center text-slate-400 dark:text-slate-500">
@@ -684,7 +744,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                       </button>
                     ) : (
                       <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-[#131f38] border border-slate-200/80 dark:border-[#1e3056] text-slate-400 font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                        #{product.code}
+                        {formatProductCode(product.code)}
                       </div>
                     )}
 
@@ -696,7 +756,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                           {product.name}
                         </h3>
                         <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-[#152342] text-slate-600 dark:text-slate-300 font-mono text-[10px] font-bold border border-slate-200/80 dark:border-[#1e3056]">
-                          #{product.code}
+                          {formatProductCode(product.code)}
                         </span>
                         <span className="px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-[#2563eb] dark:text-blue-400 text-[10px] font-bold">
                           {getCategoryName(product.category)}
@@ -794,39 +854,19 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
               );
             })}
 
-            {/* Pagination Controls (50 products per page, catalog & search) */}
-            {(activePageIndex > 0 || hasMore) && (
-              <div className="pt-2 flex items-center justify-between gap-2 bg-white dark:bg-[#0e172a] border border-slate-200 dark:border-[#1a2846] rounded-2xl px-3 py-2 shadow-2xs">
-                <button
-                  type="button"
-                  onClick={handlePrevPage}
-                  disabled={activePageIndex === 0 || isLoading}
-                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#1e2f52] text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#152342] disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                  <span>Anterior</span>
-                </button>
-
-                <div className="text-center">
-                  <span className="text-xs font-black text-slate-800 dark:text-white block">
-                    Página {activePageIndex + 1}
-                    {totalPagesEstimate !== null ? ` de ${totalPagesEstimate}` : ''}
-                  </span>
-                  <span className="text-[10px] text-slate-400 font-medium">
-                    {products.length} exibidos
-                    {activeTotalCount !== null ? ` • ${activeTotalCount} total` : ''}
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleNextPage}
-                  disabled={!hasMore || isLoading}
-                  className="px-3 py-1.5 rounded-xl bg-[#2563eb] hover:bg-blue-600 text-white text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
-                >
-                  <span>Próxima</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
+            {/* Infinite Scroll Sentinel & Loading Indicator */}
+            {!isLoading && isLoadingMore && (
+              <div className="py-3 flex items-center justify-center gap-2 text-xs font-bold text-[#2563eb] dark:text-blue-400">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Carregando...</span>
+              </div>
+            )}
+            {!isLoading && hasMore && (
+              <div ref={loadMoreSentinelRef} className="h-4 w-full shrink-0" aria-hidden="true" />
+            )}
+            {!isLoading && !hasMore && activeTotalCount !== null && products.length > 0 && (
+              <div className="py-2 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                {products.length} de {activeTotalCount} itens exibidos
               </div>
             )}
           </>

@@ -20,6 +20,11 @@ export const formatNumber = (value: number | undefined | null): string => {
   }).format(value);
 };
 
+export const formatProductCode = (code: string | undefined | null): string => {
+  const clean = (code || '').trim().replace(/^#+/, '');
+  return clean ? `#${clean}` : '#';
+};
+
 export const parseCurrencyString = (value: string): number => {
   const clean = value.replace(/[^\d]/g, '');
   if (!clean) return 0;

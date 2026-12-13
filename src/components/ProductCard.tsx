@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Eye, Package, Plus } from 'lucide-react';
 import { getProductImageSpec } from '../lib/storageImageService';
 import { Product } from '../types';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, formatProductCode } from '../utils/formatters';
 import { OptimizedProductImage } from './OptimizedProductImage';
 import { ProductImageZoomModal } from './ProductImageZoomModal';
 
@@ -107,7 +107,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         <div className="p-3 flex-1 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400 font-mono mb-1">
-              <span>#{product.code}</span>
+              <span>{formatProductCode(product.code)}</span>
               {product.barcode && (
                 <span className="truncate max-w-[90px]" title={product.barcode}>
                   {product.barcode}

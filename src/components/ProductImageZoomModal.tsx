@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { getProductImageSpec } from '../lib/storageImageService';
 import { Product } from '../types';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, formatProductCode } from '../utils/formatters';
 import { OptimizedProductImage } from './OptimizedProductImage';
 
 export interface ProductImageZoomModalProps {
@@ -43,7 +43,7 @@ export const ProductImageZoomModal: React.FC<ProductImageZoomModalProps> = ({
     : { directUrl: imageSrc };
   const hasDisplayImage = Boolean(principalSpec.directUrl || principalSpec.storagePath || imageSrc);
   const displayName = product?.name || title || 'Produto';
-  const displayCode = product?.code ? `#${product.code}` : subtitle;
+  const displayCode = product?.code ? formatProductCode(product.code) : subtitle;
   const displayPrice = product?.sellPrice !== undefined ? formatCurrency(product.sellPrice) : null;
 
   // Reset zoom level whenever modal opens or product changes

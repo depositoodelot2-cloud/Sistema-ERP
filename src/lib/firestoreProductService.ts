@@ -123,7 +123,9 @@ export async function fetchProductsPage(params: {
 
   await initLocalProductCache();
 
-  if (isLocalProductCacheReady()) {
+  // If continuing a Firestore cursor scroll (afterDoc != null), keep using startAfter(afterDoc)
+  // so page order remains 100% deterministic with no skips or duplicates.
+  if (!afterDoc && isLocalProductCacheReady()) {
     const cachedPage = getLocalCachePage({
       pageSize,
       offset: localOffset,
@@ -486,6 +488,27 @@ export async function searchProductsPaginated(params: {
 
   if (isCancelled?.()) {
     return { items: [], totalMatches: 0, hasMore: false };
+  }
+
+  // If cache was still warming up on a cold browser and fast prefix queries returned fewer
+  // than one page, finish syncing the full catalog and run the full-catalog search so
+  // substrings in the middle of product names are never missed.
+  if (!isLocalProductCacheReady() && candidateMap.size < pageSize) {
+    await ensureBackgroundProductSync();
+    if (isCancelled?.()) {
+      return { items: [], totalMatches: 0, hasMore: false };
+    }
+    if (isLocalProductCacheReady()) {
+      const fullRes = searchLocalProductCache({
+        queryText: trimmed,
+        category,
+        stockFilter,
+        offset,
+        limit: pageSize,
+      });
+      setCachedSearch(cacheKey, fullRes);
+      return fullRes;
+    }
   }
 
   // Merge any partially synced local cache hits
