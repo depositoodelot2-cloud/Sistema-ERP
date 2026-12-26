@@ -63,19 +63,23 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               onClick={() => onTabChange(tab.id)}
               className={`relative flex flex-col items-center justify-center flex-1 py-1 transition-all ${
                 isActive
-                  ? 'text-[#2563eb]'
+                  ? 'text-slate-900 dark:text-[#93C5FD]'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              <div className="relative">
+              <div
+                className={`relative px-2.5 py-0.5 rounded-xl transition-colors ${
+                  isActive ? 'bg-[#93C5FD] text-slate-900' : ''
+                }`}
+              >
                 {tab.icon}
                 {tab.badge !== undefined && (
-                  <span className="absolute -top-1.5 -right-2.5 bg-[#2563eb] text-white text-[10px] font-black w-4 h-4 rounded-full flex items-center justify-center shadow-xs">
+                  <span className="absolute -top-1.5 -right-1.5 bg-[#93C5FD] text-slate-900 border border-white dark:border-[#070e1c] text-[10px] font-black w-4 h-4 rounded-full flex items-center justify-center shadow-xs">
                     {tab.badge > 99 ? '99+' : tab.badge}
                   </span>
                 )}
               </div>
-              <span className="text-[10px] mt-1.5 font-bold tracking-wider">
+              <span className="text-[10px] mt-1 font-bold tracking-wider">
                 {tab.label}
               </span>
             </button>

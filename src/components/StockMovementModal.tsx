@@ -117,7 +117,7 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <ArrowDownUp className="w-4 h-4 text-[#2563eb] stroke-[2.5]" />
+            <ArrowDownUp className="w-4 h-4 text-[#60a5fa] dark:text-[#93C5FD] stroke-[2.5]" />
             <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
               Movimentação de Estoque
             </h2>
@@ -207,7 +207,7 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({
                   return (val + 1).toString();
                 })
               }
-              className="w-9 h-8 sm:w-10 sm:h-9 rounded-xl bg-[#1d63ed] hover:bg-blue-600 text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all shadow-xs"
+              className="w-9 h-8 sm:w-10 sm:h-9 rounded-xl bg-[#93C5FD] hover:bg-[#7cb5fc] text-slate-900 flex items-center justify-center cursor-pointer active:scale-95 transition-all shadow-xs"
               title="Aumentar"
             >
               <Plus className="w-4 h-4 stroke-[2.8]" />
@@ -249,7 +249,7 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({
           <button
             type="submit"
             disabled={parsedQty <= 0}
-            className="w-full h-11 sm:h-12 bg-[#1d63ed] hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm rounded-2xl flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+            className="w-full h-11 sm:h-12 bg-[#93C5FD] hover:bg-[#7cb5fc] disabled:opacity-50 disabled:cursor-not-allowed text-slate-900 font-bold text-sm rounded-2xl flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all cursor-pointer"
           >
             <Check className="w-4.5 h-4.5 stroke-[2.8]" />
             <span>Aplicar</span>

@@ -38,7 +38,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab = 'pdv' }) => {
             title="Trocar vendedor do caixa"
           >
             <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
-              <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#2563eb] text-white flex items-center justify-center text-[10px] sm:text-[11px] font-black shrink-0">
+              <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#93C5FD] text-slate-900 flex items-center justify-center text-[10px] sm:text-[11px] font-black shrink-0">
                 {currentOperator.name.slice(0, 1).toUpperCase()}
               </div>
               <span className="text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-100 truncate">

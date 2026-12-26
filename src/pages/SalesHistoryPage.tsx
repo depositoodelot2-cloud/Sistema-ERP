@@ -167,7 +167,7 @@ export const SalesHistoryPage: React.FC = () => {
               }}
               className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-95 cursor-pointer ${
                 selectedQuickDate === 'today'
-                  ? 'bg-blue-600 text-white shadow-xs'
+                  ? 'bg-[#93C5FD] text-slate-900 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
@@ -186,7 +186,7 @@ export const SalesHistoryPage: React.FC = () => {
               }}
               className={`px-2.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-95 cursor-pointer ${
                 selectedQuickDate === 'month'
-                  ? 'bg-blue-600 text-white shadow-xs'
+                  ? 'bg-[#93C5FD] text-slate-900 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
@@ -200,16 +200,16 @@ export const SalesHistoryPage: React.FC = () => {
                 onClick={() => setShowCalendarDropdown((prev) => !prev)}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-bold shadow-2xs transition-all active:scale-95 cursor-pointer ${
                   showCalendarDropdown || customDateLabel !== 'Tudo' || selectedQuickDate === 'all'
-                    ? 'border-blue-300 dark:border-blue-700 bg-white dark:bg-[#0e172a] text-blue-600 dark:text-blue-400'
+                    ? 'border-[#93C5FD] dark:border-[#93C5FD]/60 bg-white dark:bg-[#0e172a] text-[#60a5fa] dark:text-[#93C5FD]'
                     : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0e172a] text-slate-700 dark:text-slate-300 hover:bg-slate-50'
                 }`}
               >
-                <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <Calendar className="w-3.5 h-3.5 text-[#60a5fa] dark:text-[#93C5FD]" />
                 <span>{customDateLabel}</span>
                 {showCalendarDropdown ? (
-                  <ChevronUp className="w-3.5 h-3.5 text-blue-500 stroke-[2.5]" />
+                  <ChevronUp className="w-3.5 h-3.5 text-[#60a5fa] dark:text-[#93C5FD] stroke-[2.5]" />
                 ) : (
-                  <ChevronDown className="w-3.5 h-3.5 text-blue-400 stroke-[2.5]" />
+                  <ChevronDown className="w-3.5 h-3.5 text-[#93C5FD] stroke-[2.5]" />
                 )}
               </button>
 
@@ -277,15 +277,15 @@ export const SalesHistoryPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowQuoteModal(true)}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-blue-200 dark:border-blue-900 bg-white dark:bg-[#0e172a] text-blue-600 dark:text-blue-400 hover:bg-blue-50/50 text-xs font-bold shadow-2xs transition-all active:scale-95 cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#93C5FD]/70 dark:border-blue-900 bg-white dark:bg-[#0e172a] text-[#60a5fa] dark:text-[#93C5FD] hover:bg-blue-50/50 text-xs font-bold shadow-2xs transition-all active:scale-95 cursor-pointer"
           >
-            <FileText className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            <FileText className="w-3.5 h-3.5 text-[#60a5fa] dark:text-[#93C5FD]" />
             <span>Orçamentos</span>
           </button>
 
           {/* Pagamento Filter */}
           <div className="relative">
-            <div className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-blue-200 dark:border-blue-900 bg-white dark:bg-[#0e172a] text-xs font-bold text-slate-800 dark:text-slate-200 shadow-2xs hover:border-blue-300 transition-colors pointer-events-none">
+            <div className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#93C5FD]/70 dark:border-blue-900 bg-white dark:bg-[#0e172a] text-xs font-bold text-slate-800 dark:text-slate-200 shadow-2xs hover:border-[#93C5FD] transition-colors pointer-events-none">
               <CreditCard className="w-3.5 h-3.5 text-amber-500 shrink-0" />
               <span>
                 {methodFilter === 'all' ? 'Pagamento' : getPaymentMethodLabel(methodFilter as PaymentMethod)}
@@ -316,7 +316,7 @@ export const SalesHistoryPage: React.FC = () => {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar cupom #, cliente..."
-            className="w-full pl-9 pr-8 py-2 rounded-full border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0e172a] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500 shadow-2xs transition-colors"
+            className="w-full pl-9 pr-8 py-2 rounded-full border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0e172a] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#93C5FD] shadow-2xs transition-colors"
           />
           {search && (
             <button
@@ -367,7 +367,7 @@ export const SalesHistoryPage: React.FC = () => {
               <div
                 key={sale.id}
                 onClick={() => setSelectedSaleForDetail(sale)}
-                className="rounded-full border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0e172a] px-4 py-2.5 flex items-center justify-between shadow-2xs hover:border-blue-300 dark:hover:border-blue-700 transition-all cursor-pointer group active:scale-[0.99]"
+                className="rounded-full border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0e172a] px-4 py-2.5 flex items-center justify-between shadow-2xs hover:border-[#93C5FD] dark:hover:border-[#93C5FD]/60 transition-all cursor-pointer group active:scale-[0.99]"
               >
                 {/* Left: Clock Icon + Time + Customer / Operator Name */}
                 <div className="flex items-center gap-2.5 min-w-0">

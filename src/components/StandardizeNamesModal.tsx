@@ -164,7 +164,7 @@ export const StandardizeNamesModal: React.FC<StandardizeNamesModalProps> = ({
         {/* Header */}
         <div className="p-4 sm:p-5 flex items-center justify-between border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-[#0f172a] shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-[#2563eb] dark:text-blue-400 flex items-center justify-center shadow-xs">
+            <div className="w-10 h-10 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-[#60a5fa] dark:text-[#93C5FD] flex items-center justify-center shadow-xs">
               <Sparkles className="w-5 h-5 stroke-[2.2]" />
             </div>
             <div>
@@ -193,7 +193,7 @@ export const StandardizeNamesModal: React.FC<StandardizeNamesModalProps> = ({
           
           {/* Rules & Safeguards Notice */}
           <div className="p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900/50 text-xs text-blue-950 dark:text-blue-200 space-y-1.5">
-            <div className="flex items-center gap-2 font-bold text-blue-700 dark:text-blue-300">
+            <div className="flex items-center gap-2 font-bold text-[#60a5fa] dark:text-[#93C5FD]">
               <ShieldCheck className="w-4 h-4 shrink-0" />
               <span>Garantia de Segurança dos Dados</span>
             </div>
@@ -237,7 +237,7 @@ export const StandardizeNamesModal: React.FC<StandardizeNamesModalProps> = ({
               <button
                 type="button"
                 onClick={downloadBackupFile}
-                className="text-[11px] font-bold text-[#2563eb] dark:text-blue-400 hover:underline flex items-center gap-1"
+                className="text-[11px] font-bold text-[#60a5fa] dark:text-[#93C5FD] hover:underline flex items-center gap-1"
                 title="Baixar cópia de segurança antes de alterar"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -288,7 +288,7 @@ export const StandardizeNamesModal: React.FC<StandardizeNamesModalProps> = ({
               type="button"
               onClick={handleApplyChanges}
               disabled={isProcessing}
-              className="px-5 py-2.5 rounded-2xl bg-[#2563eb] hover:bg-blue-600 text-white font-extrabold text-xs shadow-md shadow-blue-500/20 active:scale-[0.98] transition-all flex items-center gap-2 disabled:opacity-40"
+              className="px-5 py-2.5 rounded-2xl bg-[#93C5FD] hover:bg-[#7cb5fc] text-slate-900 font-extrabold text-xs shadow-md shadow-blue-400/25 active:scale-[0.98] transition-all flex items-center gap-2 disabled:opacity-40"
             >
               {isProcessing ? (
                 <>

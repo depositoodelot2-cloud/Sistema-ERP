@@ -29,6 +29,7 @@ import {
 import { BarcodeScannerModal } from '../components/BarcodeScannerModal';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { OptimizedProductImage } from '../components/OptimizedProductImage';
+import { ProductBarcodeModal } from '../components/ProductBarcodeModal';
 import { ProductFormModal } from '../components/ProductFormModal';
 import { ProductImageZoomModal } from '../components/ProductImageZoomModal';
 import { StockMovementModal } from '../components/StockMovementModal';
@@ -113,6 +114,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const [productToDelete, setProductToDelete] = useState<Product | null>(null);
   const [showBarcodeScanner, setShowBarcodeScanner] = useState(false);
   const [zoomedProduct, setZoomedProduct] = useState<Product | null>(null);
+  const [barcodeProduct, setBarcodeProduct] = useState<Product | null>(null);
   const [movementProduct, setMovementProduct] = useState<Product | null>(null);
   const [movementInitialType, setMovementInitialType] = useState<StockMovementType>('in');
 
@@ -355,6 +357,17 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       setProducts((prev) => prev.filter((p) => p.id !== productId));
     };
 
+    const handleBarcodeUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ id: string; barcode: string; updatedAt: string }>).detail;
+      if (!detail?.id) return;
+      clearProductSearchCache();
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.id === detail.id ? { ...p, barcode: detail.barcode, updatedAt: detail.updatedAt } : p
+        )
+      );
+    };
+
     const handleCacheUpdated = () => {
       clearProductSearchCache();
       if (isLocalProductCacheReady() && stockFilter === 'all') {
@@ -388,6 +401,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     window.addEventListener('odelot_products_stock_updated', handleStockUpdated);
     window.addEventListener('odelot_product_upserted', handleProductUpserted);
     window.addEventListener('odelot_product_deleted', handleProductDeleted);
+    window.addEventListener('odelot_product_barcode_updated', handleBarcodeUpdated);
     window.addEventListener('odelot_product_cache_updated', handleCacheUpdated);
 
     return () => {
@@ -395,6 +409,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       window.removeEventListener('odelot_products_stock_updated', handleStockUpdated);
       window.removeEventListener('odelot_product_upserted', handleProductUpserted);
       window.removeEventListener('odelot_product_deleted', handleProductDeleted);
+      window.removeEventListener('odelot_product_barcode_updated', handleBarcodeUpdated);
       window.removeEventListener('odelot_product_cache_updated', handleCacheUpdated);
     };
   }, [selectedCategory, stockFilter, search, hydratePageImages]);
@@ -529,7 +544,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
               title="Filtrar produtos por categoria"
             >
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <Layers className="w-4 h-4 text-[#2563eb] shrink-0" />
+                <Layers className="w-4 h-4 text-[#93C5FD] shrink-0" />
                 <span className="truncate font-black text-left">
                   {activeCategoryName}
                 </span>
@@ -557,7 +572,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                     }}
                     className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between transition-colors cursor-pointer ${
                       selectedCategory === 'all'
-                        ? 'bg-[#2563eb] text-white shadow-xs'
+                        ? 'bg-[#93C5FD] text-slate-900 shadow-xs'
                         : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#152342]'
                     }`}
                   >
@@ -580,7 +595,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                         }}
                         className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between transition-colors cursor-pointer ${
                           isSelected
-                            ? 'bg-[#2563eb] text-white shadow-xs'
+                            ? 'bg-[#93C5FD] text-slate-900 shadow-xs'
                             : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#152342]'
                         }`}
                       >
@@ -623,7 +638,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                 setEditingProduct(null);
                 setShowProductModal(true);
               }}
-              className="h-10 px-3.5 rounded-2xl bg-[#2563eb] hover:bg-blue-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-blue-500/20 active:scale-95 transition-all shrink-0 whitespace-nowrap cursor-pointer"
+              className="h-10 px-3.5 rounded-2xl bg-[#93C5FD] hover:bg-[#7cb5fc] text-slate-900 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-blue-400/25 active:scale-95 transition-all shrink-0 whitespace-nowrap cursor-pointer"
               title="Cadastrar novo produto"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
@@ -641,7 +656,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar por nome, código ou código de barras..."
-              className="w-full pl-10 pr-12 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0e172a] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#2563eb] shadow-2xs transition-colors"
+              className="w-full pl-10 pr-12 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0e172a] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#93C5FD] shadow-2xs transition-colors"
             />
             {search && (
               <button
@@ -690,7 +705,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       >
         {isLoading ? (
           <div className="py-16 text-center text-slate-400 dark:text-slate-500">
-            <Loader2 className="w-8 h-8 mx-auto mb-2 animate-spin text-[#2563eb]" />
+            <Loader2 className="w-8 h-8 mx-auto mb-2 animate-spin text-[#93C5FD]" />
             <p className="text-xs font-bold">Carregando...</p>
           </div>
         ) : products.length === 0 ? (
@@ -729,7 +744,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                       <button
                         type="button"
                         onClick={() => setZoomedProduct(product)}
-                        className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-slate-200/80 dark:border-[#1e3056] group cursor-zoom-in active:scale-95 hover:border-blue-500 transition-all shadow-2xs"
+                        className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-slate-200/80 dark:border-[#1e3056] group cursor-zoom-in active:scale-95 hover:border-[#93C5FD] transition-all shadow-2xs"
                         title="Clique para ampliar a imagem do produto"
                       >
                         <OptimizedProductImage
@@ -758,7 +773,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                         <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-[#152342] text-slate-600 dark:text-slate-300 font-mono text-[10px] font-bold border border-slate-200/80 dark:border-[#1e3056]">
                           {formatProductCode(product.code)}
                         </span>
-                        <span className="px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-[#2563eb] dark:text-blue-400 text-[10px] font-bold">
+                        <span className="px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-[#60a5fa] dark:text-[#93C5FD] text-[10px] font-bold">
                           {getCategoryName(product.category)}
                         </span>
                       </div>
@@ -766,7 +781,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                       {/* Line 2: Venda & Custo */}
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono mt-0.5 flex items-center gap-1 flex-wrap">
                         <span>Venda:</span>
-                        <span className="font-bold text-[#2563eb] dark:text-sky-400">
+                        <span className="font-bold text-[#60a5fa] dark:text-[#93C5FD]">
                           {formatCurrency(product.sellPrice)}
                         </span>
                         <span>/ {product.unit.toUpperCase()}</span>
@@ -814,15 +829,28 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                       </button>
                     </div>
 
-                    {/* Actions: Stock Movement, Edit & Delete */}
+                    {/* Actions: Barcode, Stock Movement, Edit & Delete */}
                     <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setBarcodeProduct(product)}
+                        className="w-7.5 h-7.5 rounded-lg border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0c1527] text-slate-600 dark:text-slate-300 hover:text-[#60a5fa] hover:bg-blue-50 dark:hover:bg-[#152342] flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
+                        title={
+                          product.barcode
+                            ? `Código de barras: ${product.barcode}`
+                            : 'Entrar código de barras'
+                        }
+                      >
+                        <Barcode className="w-3.5 h-3.5" />
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => {
                           setMovementProduct(product);
                           setMovementInitialType('in');
                         }}
-                        className="w-7.5 h-7.5 rounded-lg border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0c1527] text-slate-600 dark:text-slate-300 hover:text-[#2563eb] hover:bg-blue-50 dark:hover:bg-[#152342] flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
+                        className="w-7.5 h-7.5 rounded-lg border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0c1527] text-slate-600 dark:text-slate-300 hover:text-[#60a5fa] hover:bg-blue-50 dark:hover:bg-[#152342] flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
                         title="Movimentação de estoque"
                       >
                         <ArrowDownUp className="w-3.5 h-3.5" />
@@ -834,7 +862,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                           setEditingProduct(product);
                           setShowProductModal(true);
                         }}
-                        className="w-7.5 h-7.5 rounded-lg border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0c1527] text-slate-600 dark:text-slate-300 hover:text-[#2563eb] hover:bg-blue-50 dark:hover:bg-[#152342] flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
+                        className="w-7.5 h-7.5 rounded-lg border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0c1527] text-slate-600 dark:text-slate-300 hover:text-[#60a5fa] hover:bg-blue-50 dark:hover:bg-[#152342] flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
                         title="Editar produto"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
@@ -856,7 +884,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
             {/* Infinite Scroll Sentinel & Loading Indicator */}
             {!isLoading && isLoadingMore && (
-              <div className="py-3 flex items-center justify-center gap-2 text-xs font-bold text-[#2563eb] dark:text-blue-400">
+              <div className="py-3 flex items-center justify-center gap-2 text-xs font-bold text-[#60a5fa] dark:text-[#93C5FD]">
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>Carregando...</span>
               </div>
@@ -908,6 +936,18 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
         isOpen={Boolean(zoomedProduct)}
         product={zoomedProduct}
         onClose={() => setZoomedProduct(null)}
+      />
+
+      {/* Product Barcode Modal (Entrar / Escanear código de barras) */}
+      <ProductBarcodeModal
+        isOpen={Boolean(barcodeProduct)}
+        product={barcodeProduct}
+        onClose={() => setBarcodeProduct(null)}
+        onSuccess={(updatedProd) => {
+          setProducts((prev) =>
+            prev.map((p) => (p.id === updatedProd.id ? updatedProd : p))
+          );
+        }}
       />
 
       {/* Stock Movement Modal (Adicionar / Tirar estoque) */}

@@ -2,14 +2,17 @@ import { Category, Customer, Operator, Product, Quote, ReturnRecord, Sale, Stock
 import {
   batchSyncAllToFirestore,
   batchUpdateProductStocksInFirestore,
+  buildProductSearchFields,
   deleteProductFromFirestore,
   saveProductToFirestore,
   saveSettingsToFirestore,
+  updateProductBarcodeInFirestore,
 } from '../lib/firestoreSync';
 import {
   getAllCachedProducts,
   isLocalProductCacheReady,
   removeProductFromLocalCache,
+  updateBarcodeInLocalCache,
   updateStocksInLocalCache,
   upsertProductInLocalCache,
 } from '../lib/localProductCache';
@@ -187,6 +190,49 @@ export const updateProductStocksLocalAndCloud = (
   batchUpdateProductStocksInFirestore(updates).catch((e) =>
     console.warn('Firestore stock update:', e)
   );
+};
+
+/**
+ * Updates barcode ONLY on the specified product in local cache and Firestore without touching images or stock.
+ */
+export const updateProductBarcodeLocalAndCloud = (
+  product: Product,
+  rawBarcode: string
+): { barcode: string; updatedAt: string } => {
+  const barcode = rawBarcode.trim();
+  const updatedAt = new Date().toISOString();
+
+  updateBarcodeInLocalCache(product.id, barcode, updatedAt);
+
+  if (productsMemoryCache !== null && productsMemoryCache.length > 0) {
+    let changed = false;
+    const updated = productsMemoryCache.map((p) => {
+      if (p.id === product.id) {
+        changed = true;
+        return { ...p, barcode, updatedAt };
+      }
+      return p;
+    });
+    if (changed) {
+      productsMemoryCache = updated;
+      if (updated.length <= 200) {
+        safeSetItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(updated));
+      }
+    }
+  }
+
+  window.dispatchEvent(
+    new CustomEvent('odelot_product_barcode_updated', {
+      detail: { id: product.id, barcode, updatedAt },
+    })
+  );
+
+  const { searchTokens } = buildProductSearchFields({ ...product, barcode });
+  updateProductBarcodeInFirestore(product.id, barcode, searchTokens, updatedAt).catch((e) =>
+    console.warn('Firestore barcode update:', e)
+  );
+
+  return { barcode, updatedAt };
 };
 
 export const getStoredCategories = (): Category[] => {

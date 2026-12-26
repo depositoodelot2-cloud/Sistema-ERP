@@ -265,7 +265,7 @@ export const DashboardPage: React.FC<{ onNavigateToInventory?: (filter?: 'all' |
             onClick={() => handleQuickTabSelect('today')}
             className={`px-3 py-1.5 rounded-xl font-bold text-xs transition-all ${
               activeQuickTab === 'today'
-                ? 'bg-[#2563eb] text-white shadow-xs'
+                ? 'bg-[#93C5FD] text-slate-900 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -278,7 +278,7 @@ export const DashboardPage: React.FC<{ onNavigateToInventory?: (filter?: 'all' |
             onClick={() => handleQuickTabSelect('this_month')}
             className={`px-3 py-1.5 rounded-xl font-bold text-xs transition-all ${
               activeQuickTab === 'this_month'
-                ? 'bg-[#2563eb] text-white shadow-xs'
+                ? 'bg-[#93C5FD] text-slate-900 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -292,18 +292,18 @@ export const DashboardPage: React.FC<{ onNavigateToInventory?: (filter?: 'all' |
               onClick={() => setShowCalendarDropdown((prev) => !prev)}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold shadow-2xs transition-all active:scale-95 cursor-pointer ${
                 showCalendarDropdown || (activeQuickTab === 'all' && currentRange.period !== 'all')
-                  ? 'border-blue-400 bg-blue-50/80 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-400'
+                  ? 'border-[#93C5FD] bg-blue-50/80 dark:bg-blue-950/40 text-[#60a5fa] dark:text-[#93C5FD]'
                   : 'border-slate-200 dark:border-[#1e2f52] bg-white dark:bg-[#0e172a] text-slate-700 dark:text-slate-200 hover:bg-slate-50'
               }`}
             >
-              <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <Calendar className="w-3.5 h-3.5 text-[#60a5fa] dark:text-[#93C5FD]" />
               <span>
                 {activeQuickTab === 'all' && currentRange.period !== 'all'
                   ? currentRange.label
                   : 'Tudo'}
               </span>
               {showCalendarDropdown ? (
-                <ChevronUp className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 stroke-[2.5]" />
+                <ChevronUp className="w-3.5 h-3.5 text-[#60a5fa] dark:text-[#93C5FD] stroke-[2.5]" />
               ) : (
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400 stroke-[2.5]" />
               )}
@@ -338,7 +338,7 @@ export const DashboardPage: React.FC<{ onNavigateToInventory?: (filter?: 'all' |
           <span className="text-[11px] font-black uppercase tracking-wider text-slate-300">
             FATURAMENTO TOTAL
           </span>
-          <div className="w-8 h-8 rounded-full bg-[#2563eb] text-white flex items-center justify-center font-black text-sm shadow-xs">
+          <div className="w-8 h-8 rounded-full bg-[#93C5FD] text-slate-900 flex items-center justify-center font-black text-sm shadow-xs">
             $
           </div>
         </div>
@@ -364,7 +364,7 @@ export const DashboardPage: React.FC<{ onNavigateToInventory?: (filter?: 'all' |
         <div className="p-4 rounded-2xl bg-white dark:bg-[#0e172a] border border-slate-200/80 dark:border-[#182642] shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">
-              CUSTO DAS VEND..
+              CUSTO
             </span>
             <div className="w-6 h-6 rounded-lg bg-[#fef9c3] dark:bg-amber-950/60 text-[#b45309] dark:text-amber-400 flex items-center justify-center shrink-0">
               <Coins className="w-3.5 h-3.5" />
@@ -410,13 +410,13 @@ export const DashboardPage: React.FC<{ onNavigateToInventory?: (filter?: 'all' |
             <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">
               TICKET MÉDIO
             </span>
-            <div className="w-6 h-6 rounded-lg bg-[#dbeafe] dark:bg-blue-950/60 text-[#1d4ed8] dark:text-blue-400 flex items-center justify-center shrink-0">
+            <div className="w-6 h-6 rounded-lg bg-[#dbeafe] dark:bg-blue-950/60 text-[#60a5fa] dark:text-[#93C5FD] flex items-center justify-center shrink-0">
               <CreditCard className="w-3.5 h-3.5" />
             </div>
           </div>
 
           <div className="my-1.5">
-            <span className="text-lg sm:text-xl font-black font-mono text-[#2563eb] dark:text-sky-400 block">
+            <span className="text-lg sm:text-xl font-black font-mono text-[#60a5fa] dark:text-[#93C5FD] block">
               {formatCurrency(averageTicket)}
             </span>
           </div>
@@ -483,7 +483,7 @@ export const DashboardPage: React.FC<{ onNavigateToInventory?: (filter?: 'all' |
             </span>
           </div>
 
-          <span className="px-2.5 py-1 rounded-xl bg-[#eff6ff] dark:bg-[#152342] text-[#2563eb] dark:text-sky-400 font-bold font-mono text-xs shadow-2xs">
+          <span className="px-2.5 py-1 rounded-xl bg-[#eff6ff] dark:bg-[#152342] text-[#60a5fa] dark:text-[#93C5FD] font-bold font-mono text-xs shadow-2xs">
             {formatCurrency(totalRevenue)}
           </span>
         </div>
@@ -679,7 +679,7 @@ export const DashboardPage: React.FC<{ onNavigateToInventory?: (filter?: 'all' |
       <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0e172a] border border-slate-200/80 dark:border-[#182642] shadow-xs">
         <div className="flex items-center justify-between mb-3.5">
           <div className="flex items-center gap-2">
-            <Package className="w-4 h-4 text-[#2563eb]" />
+            <Package className="w-4 h-4 text-[#60a5fa] dark:text-[#93C5FD]" />
             <h3 className="font-black text-xs sm:text-sm text-slate-900 dark:text-white">
               Visão Geral do Estoque
             </h3>
@@ -688,7 +688,7 @@ export const DashboardPage: React.FC<{ onNavigateToInventory?: (filter?: 'all' |
             <button
               type="button"
               onClick={() => onNavigateToInventory('all')}
-              className="text-xs font-bold text-[#2563eb] dark:text-sky-400 hover:underline flex items-center gap-1 cursor-pointer transition-colors"
+              className="text-xs font-bold text-[#60a5fa] dark:text-[#93C5FD] hover:underline flex items-center gap-1 cursor-pointer transition-colors"
             >
               <span>Ir para Estoque</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -740,13 +740,13 @@ export const DashboardPage: React.FC<{ onNavigateToInventory?: (filter?: 'all' |
               <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">
                 Valor em Estoque
               </span>
-              <div className="w-6 h-6 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-[#2563eb] dark:text-blue-400 flex items-center justify-center shrink-0">
+              <div className="w-6 h-6 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-[#60a5fa] dark:text-[#93C5FD] flex items-center justify-center shrink-0">
                 <DollarSign className="w-3.5 h-3.5" />
               </div>
             </div>
 
             <div className="my-1.5">
-              <span className="text-lg sm:text-xl font-black font-mono text-[#2563eb] dark:text-sky-400 block">
+              <span className="text-lg sm:text-xl font-black font-mono text-[#60a5fa] dark:text-[#93C5FD] block">
                 {formatCurrency(totalStockRetailValue)}
               </span>
             </div>

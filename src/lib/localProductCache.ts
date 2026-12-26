@@ -684,6 +684,46 @@ export function updateStocksInLocalCache(
   }
 }
 
+export function updateBarcodeInLocalCache(
+  productId: string,
+  barcode: string,
+  updatedAt: string
+): void {
+  const existing = byIdMap.get(productId);
+  if (!existing) return;
+
+  const oldBarcode = existing.product.barcode?.trim();
+  if (oldBarcode) {
+    const oldClean = oldBarcode.replace(/^#/, '');
+    if (byBarcodeMap.get(oldBarcode)?.id === productId) {
+      byBarcodeMap.delete(oldBarcode);
+    }
+    if (oldClean && byBarcodeMap.get(oldClean)?.id === productId) {
+      byBarcodeMap.delete(oldClean);
+    }
+  }
+
+  const updatedProd: CachedProductRecord = {
+    ...existing.product,
+    barcode,
+    updatedAt,
+  };
+  existing.product = updatedProd;
+  existing.normBarcode = normalizeText(barcode);
+  existing.cleanBarcode = cleanAlphanumeric(barcode);
+
+  const newTrimmed = barcode.trim();
+  if (newTrimmed) {
+    byBarcodeMap.set(newTrimmed, updatedProd);
+    const newClean = newTrimmed.replace(/^#/, '');
+    if (newClean) {
+      byBarcodeMap.set(newClean, updatedProd);
+    }
+  }
+
+  void writeProductsBatchToDb([updatedProd]);
+}
+
 /**
  * Hydrates legacy Base64 images ONLY for the currently visible page of <= 50 items
  * when they were compacted out of the bulk IndexedDB index.

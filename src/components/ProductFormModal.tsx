@@ -377,7 +377,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     setImageUrl(e.target.value);
                   }}
                   placeholder="Link da imagem (URL)..."
-                  className="flex-1 min-w-0 px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#2563eb] shadow-2xs"
+                  className="flex-1 min-w-0 px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#93C5FD] shadow-2xs"
                 />
               </div>
 
@@ -417,7 +417,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   value={code.startsWith('#') ? code : `#${code}`}
                   onChange={(e) => setCode(e.target.value.replace(/^#/, ''))}
                   placeholder="#59712"
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900 text-xs font-bold font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#2563eb]"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900 text-xs font-bold font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#93C5FD]"
                   required
                 />
               </div>
@@ -429,7 +429,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 <select
                   value={unit}
                   onChange={(e) => setUnit(e.target.value as UnitType)}
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#2563eb]"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#93C5FD]"
                 >
                   <option value="un">UN (Unidade)</option>
                   <option value="kg">KG (Quilo)</option>
@@ -456,7 +456,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 value={name}
                 onChange={handleNameChange}
                 placeholder="Ex: Lápis Ped Irwin, Cimento Cp-II..."
-                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:border-[#2563eb]"
+                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:border-[#93C5FD]"
                 required
                 autoFocus={!initialProduct}
               />
@@ -476,7 +476,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   value={costPrice !== null && costPrice > 0 ? formatCurrency(costPrice) : ''}
                   onChange={handlePriceChange(setCostPrice)}
                   placeholder="R$ 0,00"
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-black font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#2563eb] shadow-2xs"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-black font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#93C5FD] shadow-2xs"
                 />
               </div>
 
@@ -490,7 +490,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   value={sellPrice !== null && sellPrice > 0 ? formatCurrency(sellPrice) : ''}
                   onChange={handlePriceChange(setSellPrice)}
                   placeholder="R$ 0,00"
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-black font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#2563eb] shadow-2xs"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-black font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#93C5FD] shadow-2xs"
                 />
               </div>
             </div>
@@ -551,7 +551,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       setMovementInitialType('in');
                       setShowStockMovementModal(true);
                     }}
-                    className="w-9 h-9 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-[#2563eb] dark:hover:text-blue-400 flex items-center justify-center shadow-2xs transition-all active:scale-95 shrink-0 cursor-pointer"
+                    className="w-9 h-9 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-[#60a5fa] dark:hover:text-[#93C5FD] flex items-center justify-center shadow-2xs transition-all active:scale-95 shrink-0 cursor-pointer"
                     title="Movimentação de estoque (Adicionar ou Tirar)"
                   >
                     <ArrowDownUp className="w-4 h-4 stroke-[2.2]" />
@@ -568,7 +568,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setMinStock((prev) => Math.max(0, prev - 1))}
-                    className="w-7 h-7 rounded-xl bg-white dark:bg-[#1a2947] text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-[#22355c] flex items-center justify-center font-bold shadow-2xs transition-all active:scale-95 shrink-0"
+                    className="w-7 h-7 rounded-xl bg-white dark:bg-[#1a2947] text-[#60a5fa] dark:text-[#93C5FD] hover:bg-blue-50 dark:hover:bg-[#22355c] flex items-center justify-center font-bold shadow-2xs transition-all active:scale-95 shrink-0"
                     title="Diminuir"
                   >
                     -
@@ -596,7 +596,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setMinStock((prev) => prev + 1)}
-                    className="w-7 h-7 rounded-xl bg-[#2563eb] text-white hover:bg-blue-600 flex items-center justify-center font-bold shadow-xs transition-all active:scale-95 shrink-0"
+                    className="w-7 h-7 rounded-xl bg-[#93C5FD] text-slate-900 hover:bg-[#7cb5fc] flex items-center justify-center font-bold shadow-xs transition-all active:scale-95 shrink-0"
                     title="Aumentar"
                   >
                     +
@@ -616,7 +616,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowNewCategoryModal(true)}
-                  className="text-xs font-bold text-[#2563eb] dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-bold text-[#60a5fa] dark:text-[#93C5FD] hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3 h-3" />
                   <span>Nova Categoria</span>
@@ -627,7 +627,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#2563eb]"
+                  className="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#93C5FD]"
                 >
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -639,7 +639,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowNewCategoryModal(true)}
-                  className="w-10 h-10 rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-[#eff6ff] dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/60 flex items-center justify-center font-bold shadow-2xs shrink-0 transition-colors"
+                  className="w-10 h-10 rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-[#eff6ff] dark:bg-blue-950/40 text-[#60a5fa] dark:text-[#93C5FD] hover:bg-blue-100 dark:hover:bg-blue-900/60 flex items-center justify-center font-bold shadow-2xs shrink-0 transition-colors"
                   title="Adicionar nova categoria"
                 >
                   <Plus className="w-4 h-4 stroke-[2.5]" />
@@ -703,7 +703,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             <div className="pt-2">
               <button
                 type="submit"
-                className="w-full py-3 px-4 rounded-2xl bg-[#2563eb] hover:bg-blue-600 text-white font-extrabold text-sm shadow-lg shadow-blue-500/25 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
+                className="w-full py-3 px-4 rounded-2xl bg-[#93C5FD] hover:bg-[#7cb5fc] text-slate-900 font-extrabold text-sm shadow-lg shadow-blue-400/25 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
               >
                 <Check className="w-4 h-4 stroke-[2.5]" />
                 <span>{initialProduct ? 'Salvar Alteração' : 'Salvar Produto'}</span>
@@ -738,7 +738,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   value={newCatName}
                   onChange={(e) => setNewCatName(formatTitleCase(e.target.value))}
                   placeholder="Ex: Tintas, Elétrica..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#2563eb]"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#93C5FD]"
                   autoFocus
                   required
                 />
@@ -773,7 +773,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 rounded-xl bg-[#2563eb] text-white text-xs font-bold hover:bg-blue-600"
+                  className="px-4 py-1.5 rounded-xl bg-[#93C5FD] text-slate-900 text-xs font-bold hover:bg-[#7cb5fc]"
                 >
                   Criar
                 </button>

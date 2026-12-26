@@ -110,6 +110,24 @@ export async function updateProductStockInFirestore(
   }
 }
 
+export async function updateProductBarcodeInFirestore(
+  productId: string,
+  barcode: string,
+  searchTokens: string[],
+  updatedAt: string
+): Promise<void> {
+  const path = `${COLLECTIONS.PRODUCTS}/${productId}`;
+  try {
+    await updateDoc(doc(db, COLLECTIONS.PRODUCTS, productId), {
+      barcode,
+      searchTokens,
+      updatedAt,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
 export async function batchUpdateProductStocksInFirestore(
   updates: Array<{ id: string; stock: number; updatedAt: string }>
 ): Promise<void> {

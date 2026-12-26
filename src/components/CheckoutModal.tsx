@@ -249,7 +249,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
                 >
-                  <CreditCard className="w-4 h-4 text-blue-600 shrink-0" />
+                  <CreditCard className="w-4 h-4 text-[#60a5fa] dark:text-[#93C5FD] shrink-0" />
                   <span>Crédito</span>
                 </button>
 

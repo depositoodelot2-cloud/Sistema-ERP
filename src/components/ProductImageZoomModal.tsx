@@ -95,7 +95,7 @@ export const ProductImageZoomModal: React.FC<ProductImageZoomModalProps> = ({
         <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-slate-100 dark:border-[#16233d] bg-white dark:bg-[#0c1527] shrink-0">
           <div className="flex items-center gap-2 min-w-0 pr-2">
             {displayCode && (
-              <span className="px-2 py-0.5 rounded-lg bg-blue-50 dark:bg-[#13203c] text-[#2563eb] dark:text-blue-400 font-mono text-xs font-bold border border-blue-100 dark:border-[#1e325c] shrink-0">
+              <span className="px-2 py-0.5 rounded-lg bg-blue-50 dark:bg-[#13203c] text-[#60a5fa] dark:text-[#93C5FD] font-mono text-xs font-bold border border-blue-100 dark:border-[#1e325c] shrink-0">
                 {displayCode}
               </span>
             )}
@@ -122,7 +122,7 @@ export const ProductImageZoomModal: React.FC<ProductImageZoomModalProps> = ({
               <button
                 type="button"
                 onClick={toggleZoom}
-                className="px-2 py-1 text-xs font-mono font-bold text-slate-700 dark:text-slate-200 hover:text-[#2563eb] dark:hover:text-blue-400"
+                className="px-2 py-1 text-xs font-mono font-bold text-slate-700 dark:text-slate-200 hover:text-[#60a5fa] dark:hover:text-[#93C5FD]"
                 title="Alterar nível de zoom"
               >
                 {zoomLevel}x
@@ -212,7 +212,7 @@ export const ProductImageZoomModal: React.FC<ProductImageZoomModalProps> = ({
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 {displayPrice && (
-                  <span className="text-xl sm:text-2xl font-black text-[#2563eb] dark:text-blue-400 font-mono">
+                  <span className="text-xl sm:text-2xl font-black text-[#60a5fa] dark:text-[#93C5FD] font-mono">
                     {displayPrice}
                   </span>
                 )}
@@ -245,7 +245,7 @@ export const ProductImageZoomModal: React.FC<ProductImageZoomModalProps> = ({
                       ? 'bg-emerald-600 text-white'
                       : product.stock <= 0
                       ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed'
-                      : 'bg-[#2563eb] hover:bg-blue-600 text-white shadow-blue-600/20'
+                      : 'bg-[#93C5FD] hover:bg-[#7cb5fc] text-slate-900 shadow-blue-400/25'
                   }`}
                 >
                   {addedAnimation ? (

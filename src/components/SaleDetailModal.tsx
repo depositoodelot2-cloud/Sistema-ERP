@@ -79,8 +79,8 @@ export const SaleDetailModal: React.FC<SaleDetailModalProps> = ({
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             {/* Blue File Icon Box */}
-            <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-              <FileText className="w-5 h-5 text-white" />
+            <div className="w-10 h-10 rounded-2xl bg-[#93C5FD] text-slate-900 flex items-center justify-center shrink-0 shadow-xs">
+              <FileText className="w-5 h-5 text-slate-900" />
             </div>
 
             {/* Sale Title & Date */}
@@ -224,7 +224,7 @@ export const SaleDetailModal: React.FC<SaleDetailModalProps> = ({
 
             {/* Acréscimo */}
             {sale.surcharge !== undefined && sale.surcharge > 0 && (
-              <div className="flex justify-between items-center text-xs text-blue-600 font-bold">
+              <div className="flex justify-between items-center text-xs text-[#60a5fa] dark:text-[#93C5FD] font-bold">
                 <span>Acréscimo</span>
                 <span className="font-mono">+{formatCurrency(sale.surcharge)}</span>
               </div>

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, ChevronDown } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown } from 'lucide-react';
 import { getStoredSales } from '../utils/storage';
 
 interface CalendarDropdownPopoverProps {
@@ -100,6 +100,25 @@ export const CalendarDropdownPopover: React.FC<CalendarDropdownPopoverProps> = (
   const [rangeStart, setRangeStart] = useState<string | null>(startDate || null);
   const [rangeEnd, setRangeEnd] = useState<string | null>(endDate || null);
 
+  // Horizontal touch swipe state for changing months
+  const touchStartXRef = useRef<number | null>(null);
+  const touchStartYRef = useRef<number | null>(null);
+  const isHorizontalSwipeRef = useRef<boolean>(false);
+  const didSwipeRef = useRef<boolean>(false);
+  const [dragOffsetX, setDragOffsetX] = useState<number>(0);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [slideFromX, setSlideFromX] = useState<number>(0);
+  const [slideKey, setSlideKey] = useState<number>(0);
+  const slideRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (slideRafRef.current !== null) {
+        cancelAnimationFrame(slideRafRef.current);
+      }
+    };
+  }, []);
+
   // Sync state whenever popover opens or props change
   useEffect(() => {
     if (isOpen) {
@@ -192,7 +211,21 @@ export const CalendarDropdownPopover: React.FC<CalendarDropdownPopoverProps> = (
 
   if (!isOpen) return null;
 
-  // Month navigation
+  // Month navigation with optional slide direction ('prev' slides in from left, 'next' from right)
+  const triggerSlide = (direction: 'prev' | 'next') => {
+    if (slideRafRef.current !== null) {
+      cancelAnimationFrame(slideRafRef.current);
+    }
+    setSlideFromX(direction === 'next' ? 32 : -32);
+    setSlideKey((k) => k + 1);
+    slideRafRef.current = requestAnimationFrame(() => {
+      slideRafRef.current = requestAnimationFrame(() => {
+        setSlideFromX(0);
+        slideRafRef.current = null;
+      });
+    });
+  };
+
   const handlePrevMonth = () => {
     if (viewMonth === 0) {
       setViewMonth(11);
@@ -200,6 +233,7 @@ export const CalendarDropdownPopover: React.FC<CalendarDropdownPopoverProps> = (
     } else {
       setViewMonth((prev) => prev - 1);
     }
+    triggerSlide('prev');
   };
 
   const handleNextMonth = () => {
@@ -209,6 +243,73 @@ export const CalendarDropdownPopover: React.FC<CalendarDropdownPopoverProps> = (
     } else {
       setViewMonth((prev) => prev + 1);
     }
+    triggerSlide('next');
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) return;
+    touchStartXRef.current = e.touches[0].clientX;
+    touchStartYRef.current = e.touches[0].clientY;
+    isHorizontalSwipeRef.current = false;
+    didSwipeRef.current = false;
+    setIsDragging(false);
+    setDragOffsetX(0);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (touchStartXRef.current === null || touchStartYRef.current === null || e.touches.length !== 1) {
+      return;
+    }
+    const dx = e.touches[0].clientX - touchStartXRef.current;
+    const dy = e.touches[0].clientY - touchStartYRef.current;
+
+    if (!isHorizontalSwipeRef.current) {
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        isHorizontalSwipeRef.current = true;
+        setIsDragging(true);
+      } else if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+        // User is scrolling vertically; abort horizontal swipe tracking
+        touchStartXRef.current = null;
+        touchStartYRef.current = null;
+        return;
+      }
+    }
+
+    if (isHorizontalSwipeRef.current) {
+      const clamped = Math.max(-90, Math.min(90, dx * 0.45));
+      setDragOffsetX(clamped);
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const startX = touchStartXRef.current;
+    const wasHorizontal = isHorizontalSwipeRef.current;
+    touchStartXRef.current = null;
+    touchStartYRef.current = null;
+    isHorizontalSwipeRef.current = false;
+    setIsDragging(false);
+    setDragOffsetX(0);
+
+    if (startX === null || !wasHorizontal || e.changedTouches.length === 0) return;
+
+    const dx = e.changedTouches[0].clientX - startX;
+    const SWIPE_THRESHOLD = 42;
+
+    if (dx <= -SWIPE_THRESHOLD) {
+      didSwipeRef.current = true;
+      handleNextMonth();
+    } else if (dx >= SWIPE_THRESHOLD) {
+      didSwipeRef.current = true;
+      handlePrevMonth();
+    }
+  };
+
+  const handleTouchCancel = () => {
+    touchStartXRef.current = null;
+    touchStartYRef.current = null;
+    isHorizontalSwipeRef.current = false;
+    setIsDragging(false);
+    setDragOffsetX(0);
   };
 
   // Build calendar matrix (42 cells: previous month days, current month days, next month days)
@@ -264,6 +365,10 @@ export const CalendarDropdownPopover: React.FC<CalendarDropdownPopoverProps> = (
   const todayStr = new Date().toISOString().split('T')[0];
 
   const handleDayClick = (dateStr: string) => {
+    if (didSwipeRef.current) {
+      didSwipeRef.current = false;
+      return;
+    }
     if (mode === 'single') {
       onSelectSingleDate(dateStr);
       onClose();
@@ -332,7 +437,7 @@ export const CalendarDropdownPopover: React.FC<CalendarDropdownPopoverProps> = (
           onClick={() => setMode('single')}
           className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition-all ${
             mode === 'single'
-              ? 'bg-white dark:bg-[#0e172a] text-[#2563eb] dark:text-blue-400 shadow-xs'
+              ? 'bg-white dark:bg-[#0e172a] text-[#60a5fa] dark:text-[#93C5FD] shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
           }`}
         >
@@ -344,7 +449,7 @@ export const CalendarDropdownPopover: React.FC<CalendarDropdownPopoverProps> = (
           onClick={() => setMode('range')}
           className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition-all ${
             mode === 'range'
-              ? 'bg-white dark:bg-[#0e172a] text-[#2563eb] dark:text-blue-400 shadow-xs'
+              ? 'bg-white dark:bg-[#0e172a] text-[#60a5fa] dark:text-[#93C5FD] shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
           }`}
         >
@@ -352,7 +457,7 @@ export const CalendarDropdownPopover: React.FC<CalendarDropdownPopoverProps> = (
         </button>
       </div>
 
-      {/* 2. Month & Year Title with Navigation Up/Down */}
+      {/* 2. Month & Year Title with Horizontal Navigation Arrows */}
       <div className="flex items-center justify-between px-1 mb-2">
         <div className="flex items-center gap-1">
           <span className="font-extrabold text-sm text-slate-900 dark:text-white capitalize">
@@ -361,97 +466,119 @@ export const CalendarDropdownPopover: React.FC<CalendarDropdownPopoverProps> = (
           <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
         </div>
 
-        {/* Navigation Arrows (Up / Down matching screenshot) */}
+        {/* Navigation Arrows (Left / Right matching horizontal swipe) */}
         <div className="flex items-center gap-1 text-slate-700 dark:text-slate-300">
           <button
             type="button"
             onClick={handlePrevMonth}
             className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-[#152342] flex items-center justify-center transition-colors cursor-pointer"
             title="Mês anterior"
+            aria-label="Mês anterior"
           >
-            <ArrowUp className="w-4 h-4 stroke-[2.2]" />
+            <ArrowLeft className="w-4 h-4 stroke-[2.2]" />
           </button>
           <button
             type="button"
             onClick={handleNextMonth}
             className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-[#152342] flex items-center justify-center transition-colors cursor-pointer"
             title="Próximo mês"
+            aria-label="Próximo mês"
           >
-            <ArrowDown className="w-4 h-4 stroke-[2.2]" />
+            <ArrowRight className="w-4 h-4 stroke-[2.2]" />
           </button>
         </div>
       </div>
 
-      {/* 3. Weekday Labels Header: D S T Q Q S S */}
-      <div className="grid grid-cols-7 text-center text-xs font-bold text-slate-700 dark:text-slate-300 py-1 mb-1">
-        {WEEKDAYS.map((wd, idx) => (
-          <span key={idx} className="block py-0.5 text-center">
-            {wd}
-          </span>
-        ))}
-      </div>
+      {/* 3 & 4. Swipeable Calendar Header & Days Grid */}
+      <div
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
+        className="overflow-hidden touch-pan-y select-none"
+      >
+        <div
+          key={slideKey}
+          style={{
+            transform: `translate3d(${isDragging ? dragOffsetX : slideFromX}px, 0, 0)`,
+            transition: isDragging
+              ? 'none'
+              : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out',
+            opacity: slideFromX !== 0 ? 0.5 : 1,
+          }}
+        >
+          {/* 3. Weekday Labels Header: D S T Q Q S S */}
+          <div className="grid grid-cols-7 text-center text-xs font-bold text-slate-700 dark:text-slate-300 py-1 mb-1">
+            {WEEKDAYS.map((wd, idx) => (
+              <span key={idx} className="block py-0.5 text-center">
+                {wd}
+              </span>
+            ))}
+          </div>
 
-      {/* 4. Days Grid */}
-      <div className="grid grid-cols-7 gap-y-1 text-center text-xs font-medium">
-        {days.map((item, idx) => {
-          const isSelectedSingle =
-            mode === 'single' && selectedDate === item.dateStr;
+          {/* 4. Days Grid */}
+          <div className="grid grid-cols-7 gap-y-1 text-center text-xs font-medium">
+            {days.map((item, idx) => {
+              const isSelectedSingle =
+                mode === 'single' && selectedDate === item.dateStr;
 
-          const isRangeStart =
-            mode === 'range' && activeStart === item.dateStr;
+              const isRangeStart =
+                mode === 'range' && activeStart === item.dateStr;
 
-          const isRangeEnd =
-            mode === 'range' && activeEnd === item.dateStr;
+              const isRangeEnd =
+                mode === 'range' && activeEnd === item.dateStr;
 
-          const isInRange =
-            mode === 'range' &&
-            Boolean(activeStart && activeEnd && item.dateStr > activeStart && item.dateStr < activeEnd);
+              const isInRange =
+                mode === 'range' &&
+                Boolean(activeStart && activeEnd && item.dateStr > activeStart && item.dateStr < activeEnd);
 
-          const isHighlighted = isSelectedSingle || isRangeStart || isRangeEnd;
+              const isHighlighted = isSelectedSingle || isRangeStart || isRangeEnd;
 
-          const isToday = item.dateStr === todayStr;
+              const isToday = item.dateStr === todayStr;
 
-          const hasSale = effectiveSaleDates.has(item.dateStr);
+              const hasSale = effectiveSaleDates.has(item.dateStr);
 
-          return (
-            <div
-              key={idx}
-              className={`p-0.5 relative ${
-                isInRange
-                  ? 'bg-blue-50 dark:bg-blue-950/40 text-[#2563eb]'
-                  : ''
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => handleDayClick(item.dateStr)}
-                className={`relative w-7 h-7 sm:w-8 sm:h-8 rounded-xl flex items-center justify-center mx-auto text-xs transition-all cursor-pointer ${
-                  isHighlighted
-                    ? 'bg-[#0055ff] text-white font-black shadow-sm ring-2 ring-black/70 dark:ring-white/80 scale-105'
-                    : isToday
-                    ? 'font-black text-[#2563eb] hover:bg-blue-50 dark:hover:bg-blue-950/50'
-                    : item.isCurrentMonth
-                    ? 'text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold'
-                    : 'text-slate-300 dark:text-slate-600 hover:bg-slate-50 dark:hover:bg-slate-900/50'
-                }`}
-              >
-                <span>{item.dayNumber}</span>
-                {hasSale && (
-                  <span
-                    aria-hidden="true"
-                    className={`absolute bottom-0.5 sm:bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full pointer-events-none transition-colors ${
+              return (
+                <div
+                  key={idx}
+                  className={`p-0.5 relative ${
+                    isInRange
+                      ? 'bg-blue-50 dark:bg-blue-950/40 text-[#60a5fa] dark:text-[#93C5FD]'
+                      : ''
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleDayClick(item.dateStr)}
+                    className={`relative w-7 h-7 sm:w-8 sm:h-8 rounded-xl flex items-center justify-center mx-auto text-xs transition-all cursor-pointer ${
                       isHighlighted
-                        ? 'bg-white'
+                        ? 'bg-[#93C5FD] text-slate-900 font-black shadow-sm ring-2 ring-black/70 dark:ring-white/80 scale-105'
+                        : isToday
+                        ? 'font-black text-[#60a5fa] dark:text-[#93C5FD] hover:bg-blue-50 dark:hover:bg-blue-950/50'
                         : item.isCurrentMonth
-                        ? 'bg-blue-600 dark:bg-blue-400'
-                        : 'bg-blue-400/50 dark:bg-blue-600/50'
+                        ? 'text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold'
+                        : 'text-slate-300 dark:text-slate-600 hover:bg-slate-50 dark:hover:bg-slate-900/50'
                     }`}
-                  />
-                )}
-              </button>
-            </div>
-          );
-        })}
+                  >
+                    <span>{item.dayNumber}</span>
+                    {hasSale && (
+                      <span
+                        aria-hidden="true"
+                        className={`absolute bottom-0.5 sm:bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full pointer-events-none transition-colors ${
+                          isHighlighted
+                            ? 'bg-slate-900'
+                            : item.isCurrentMonth
+                            ? 'bg-[#60a5fa] dark:bg-[#93C5FD]'
+                            : 'bg-[#93C5FD]/50 dark:bg-[#93C5FD]/40'
+                        }`}
+                      />
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {/* 5. Range Mode Confirmation & Selected Interval Display */}
@@ -464,11 +591,11 @@ export const CalendarDropdownPopover: React.FC<CalendarDropdownPopoverProps> = (
                 <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                   Intervalo Escolhido
                 </span>
-                <span className="font-black text-[#2563eb] dark:text-blue-400 text-xs">
+                <span className="font-black text-[#60a5fa] dark:text-[#93C5FD] text-xs">
                   {formatDateBR(rangeStart)} até {formatDateBR(rangeEnd)}
                 </span>
               </div>
-              <span className="text-[10px] font-black bg-blue-100 dark:bg-blue-900/70 text-[#2563eb] dark:text-blue-200 px-2.5 py-0.5 rounded-full">
+              <span className="text-[10px] font-black bg-blue-100 dark:bg-blue-900/70 text-[#60a5fa] dark:text-[#93C5FD] px-2.5 py-0.5 rounded-full">
                 {getDaysDiff(rangeStart, rangeEnd)} dias
               </span>
             </div>
@@ -520,7 +647,7 @@ export const CalendarDropdownPopover: React.FC<CalendarDropdownPopoverProps> = (
         <button
           type="button"
           onClick={handleClear}
-          className="text-xs font-bold text-[#2563eb] hover:underline cursor-pointer"
+          className="text-xs font-bold text-[#60a5fa] dark:text-[#93C5FD] hover:underline cursor-pointer"
         >
           Limpar
         </button>
@@ -528,7 +655,7 @@ export const CalendarDropdownPopover: React.FC<CalendarDropdownPopoverProps> = (
         <button
           type="button"
           onClick={handleSelectToday}
-          className="text-xs font-bold text-[#2563eb] hover:underline cursor-pointer"
+          className="text-xs font-bold text-[#60a5fa] dark:text-[#93C5FD] hover:underline cursor-pointer"
         >
           Hoje
         </button>

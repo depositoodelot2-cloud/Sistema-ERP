@@ -421,6 +421,17 @@ export const PDVPage: React.FC = () => {
       setProducts((prev) => prev.filter((p) => p.id !== productId));
     };
 
+    const handleBarcodeUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ id: string; barcode: string; updatedAt: string }>).detail;
+      if (!detail?.id) return;
+      clearProductSearchCache();
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.id === detail.id ? { ...p, barcode: detail.barcode, updatedAt: detail.updatedAt } : p
+        )
+      );
+    };
+
     const handleCacheUpdated = () => {
       clearProductSearchCache();
       if (isLocalProductCacheReady()) {
@@ -447,6 +458,7 @@ export const PDVPage: React.FC = () => {
     window.addEventListener('odelot_products_stock_updated', handleStockUpdated);
     window.addEventListener('odelot_product_upserted', handleProductUpserted);
     window.addEventListener('odelot_product_deleted', handleProductDeleted);
+    window.addEventListener('odelot_product_barcode_updated', handleBarcodeUpdated);
     window.addEventListener('odelot_product_cache_updated', handleCacheUpdated);
 
     return () => {
@@ -454,6 +466,7 @@ export const PDVPage: React.FC = () => {
       window.removeEventListener('odelot_products_stock_updated', handleStockUpdated);
       window.removeEventListener('odelot_product_upserted', handleProductUpserted);
       window.removeEventListener('odelot_product_deleted', handleProductDeleted);
+      window.removeEventListener('odelot_product_barcode_updated', handleBarcodeUpdated);
       window.removeEventListener('odelot_product_cache_updated', handleCacheUpdated);
     };
   }, [selectedCategory, searchQuery, hydratePageImages]);
@@ -480,8 +493,8 @@ export const PDVPage: React.FC = () => {
       
       {/* Scan alert banner */}
       {scanAlert && (
-        <div className="absolute top-2 left-1/2 -translate-x-1/2 z-50 bg-[#111c34] text-white border border-[#2563eb] px-4 py-2 rounded-2xl shadow-xl text-xs font-bold animate-in fade-in flex items-center gap-2">
-          <Barcode className="w-4 h-4 text-[#3b82f6]" />
+        <div className="absolute top-2 left-1/2 -translate-x-1/2 z-50 bg-[#111c34] text-white border border-[#93C5FD] px-4 py-2 rounded-2xl shadow-xl text-xs font-bold animate-in fade-in flex items-center gap-2">
+          <Barcode className="w-4 h-4 text-[#93C5FD]" />
           <span>{scanAlert}</span>
         </div>
       )}
@@ -491,25 +504,25 @@ export const PDVPage: React.FC = () => {
          ======================================================== */}
       <div className="shrink-0 px-3 pt-2 pb-2 bg-slate-100 dark:bg-[#050b16] z-20 space-y-2.5 transition-colors border-b border-slate-200/60 dark:border-[#131f38] shadow-xs">
         
-        {/* 1. TOP ROW: Cart Summary Button & Green Vender Button (Equal size, compact) */}
+        {/* 1. TOP ROW: Cart Summary Button & Vender Button (Equal size, compact) */}
         <div className="grid grid-cols-2 gap-2">
           
           {/* Left Card: Clickable Button to Open Cart */}
           <button
             type="button"
             onClick={() => setShowCartDrawer(true)}
-            className="h-[50px] bg-white dark:bg-[#0e172a] border border-slate-200 dark:border-[#1b2b4c] hover:border-[#2563eb] dark:hover:border-[#2563eb] active:scale-[0.98] transition-all rounded-2xl px-2.5 flex items-center gap-2 overflow-hidden text-left cursor-pointer group shadow-xs"
+            className="h-[50px] bg-white dark:bg-[#0e172a] border border-slate-200 dark:border-[#1b2b4c] hover:border-[#93C5FD] dark:hover:border-[#93C5FD] active:scale-[0.98] transition-all rounded-2xl px-2.5 flex items-center gap-2 overflow-hidden text-left cursor-pointer group shadow-xs"
             title="Clique para abrir o carrinho de compras"
           >
-            <div className="w-8 h-8 rounded-xl bg-[#2563eb] group-hover:bg-blue-500 text-white font-black text-sm flex items-center justify-center shrink-0 shadow-xs transition-colors">
+            <div className="w-8 h-8 rounded-xl bg-[#93C5FD] group-hover:bg-[#7cb5fc] text-slate-900 font-black text-sm flex items-center justify-center shrink-0 shadow-xs transition-colors">
               {topCartItem ? topCartItem.quantity : 0}
             </div>
             <div className="min-w-0 flex-1">
-              <span className="text-[11px] font-black text-slate-800 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-200 block truncate leading-tight transition-colors">
+              <span className="text-[11px] font-black text-slate-800 dark:text-white group-hover:text-[#60a5fa] dark:group-hover:text-[#93C5FD] block truncate leading-tight transition-colors">
                 {topCartItem ? topCartItem.product.name : 'Sem itens'}
               </span>
               <div className="text-[10px] font-mono leading-tight mt-0.5">
-                <span className="text-[#2563eb] dark:text-[#3b82f6] font-bold">
+                <span className="text-[#60a5fa] dark:text-[#93C5FD] font-bold">
                   {topCartItem ? formatCurrency(topCartItem.subtotal) : 'R$ 0,00'}
                 </span>
               </div>
@@ -520,7 +533,7 @@ export const PDVPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowCheckout(true)}
-            className="h-[50px] bg-[#059669] hover:bg-[#047857] active:scale-[0.98] text-white rounded-2xl px-3 flex flex-col items-center justify-center shadow-lg shadow-emerald-700/20 font-black transition-all cursor-pointer"
+            className="h-[50px] bg-[#93C5FD] hover:bg-[#7cb5fc] active:scale-[0.98] text-slate-900 rounded-lg px-3 flex flex-col items-center justify-center shadow-lg shadow-blue-400/25 font-black transition-all cursor-pointer"
             title="Finalizar e vender"
           >
             <span className="text-sm sm:text-[15px] font-black tracking-wide leading-tight">
@@ -552,7 +565,7 @@ export const PDVPage: React.FC = () => {
                 }
               }}
               placeholder="Buscar por nome, código ou código de barras..."
-              className="w-full pl-9 pr-8 py-2 rounded-2xl bg-white dark:bg-[#0c1527] border border-slate-200 dark:border-[#1a2846] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#2563eb] transition-all shadow-2xs"
+              className="w-full pl-9 pr-8 py-2 rounded-2xl bg-white dark:bg-[#0c1527] border border-slate-200 dark:border-[#1a2846] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#93C5FD] transition-all shadow-2xs"
             />
             {searchQuery && (
               <button
@@ -587,7 +600,7 @@ export const PDVPage: React.FC = () => {
             onClick={() => setViewMode('list')}
             className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 transition-all ${
               viewMode === 'list'
-                ? 'bg-[#2563eb] text-white shadow-xs'
+                ? 'bg-[#93C5FD] text-slate-900 shadow-xs'
                 : 'bg-white dark:bg-[#0e182e] border border-slate-200 dark:border-[#1b2c4e] text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 shadow-2xs'
             }`}
             title="Visualização em lista"
@@ -601,7 +614,7 @@ export const PDVPage: React.FC = () => {
             onClick={() => setViewMode('grid')}
             className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 transition-all ${
               viewMode === 'grid'
-                ? 'bg-[#2563eb] text-white shadow-xs'
+                ? 'bg-[#93C5FD] text-slate-900 shadow-xs'
                 : 'bg-white dark:bg-[#0e182e] border border-slate-200 dark:border-[#1b2c4e] text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 shadow-2xs'
             }`}
             title="Visualização em grade"
@@ -646,7 +659,7 @@ export const PDVPage: React.FC = () => {
                 }}
                 className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between transition-colors ${
                   selectedCategory === 'all'
-                    ? 'bg-[#2563eb] text-white'
+                    ? 'bg-[#93C5FD] text-slate-900'
                     : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#152342]'
                 }`}
               >
@@ -662,7 +675,7 @@ export const PDVPage: React.FC = () => {
                   }}
                   className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between transition-colors ${
                     selectedCategory === cat.id
-                      ? 'bg-[#2563eb] text-white'
+                      ? 'bg-[#93C5FD] text-slate-900'
                       : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#152342]'
                   }`}
                 >
@@ -689,7 +702,7 @@ export const PDVPage: React.FC = () => {
       >
         {isLoading ? (
           <div className="py-16 text-center text-slate-400 dark:text-slate-500">
-            <Loader2 className="w-8 h-8 mx-auto mb-2 animate-spin text-[#2563eb]" />
+            <Loader2 className="w-8 h-8 mx-auto mb-2 animate-spin text-[#93C5FD]" />
             <p className="text-xs font-bold">Carregando...</p>
           </div>
         ) : products.length === 0 ? (
@@ -713,9 +726,9 @@ export const PDVPage: React.FC = () => {
                   }}
                   className={`p-2.5 sm:p-3 rounded-2xl flex items-center justify-between gap-2.5 transition-all cursor-pointer ${
                     isInCart
-                      ? 'bg-blue-50/70 dark:bg-[#0c1527] border-2 border-[#2563eb] shadow-[0_0_15px_rgba(37,99,235,0.18)]'
+                      ? 'bg-blue-50/70 dark:bg-[#0c1527] border-2 border-[#93C5FD] shadow-[0_0_15px_rgba(147,197,253,0.45)]'
                       : isSelected
-                      ? 'bg-blue-50/40 dark:bg-[#0c1830] border-2 border-[#2563eb]/70 shadow-xs'
+                      ? 'bg-blue-50/40 dark:bg-[#0c1830] border-2 border-[#93C5FD]/80 shadow-xs'
                       : 'bg-white dark:bg-[#0c1527] border border-slate-200 dark:border-[#16233d] hover:border-slate-300 dark:hover:border-[#22355c] shadow-2xs'
                   }`}
                 >
@@ -733,7 +746,7 @@ export const PDVPage: React.FC = () => {
                         e.stopPropagation();
                         setZoomedProduct(product);
                       }}
-                      className="relative w-12 h-12 rounded-xl overflow-hidden bg-slate-100 dark:bg-[#111d38] border border-slate-200 dark:border-[#1e3058] shrink-0 hover:border-blue-500 transition-all cursor-zoom-in group active:scale-95 shadow-2xs"
+                      className="relative w-12 h-12 rounded-xl overflow-hidden bg-slate-100 dark:bg-[#111d38] border border-slate-200 dark:border-[#1e3058] shrink-0 hover:border-[#93C5FD] transition-all cursor-zoom-in group active:scale-95 shadow-2xs"
                       title="Clique para ampliar a imagem do produto"
                     >
                       <OptimizedProductImage
@@ -746,13 +759,13 @@ export const PDVPage: React.FC = () => {
                         <ZoomIn className="w-4 h-4 stroke-[2.5]" />
                       </div>
                       {isInCart && (
-                        <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-[#2563eb] text-white text-[10px] font-black flex items-center justify-center shadow-xs border border-white dark:border-[#0c1527]">
+                        <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-[#93C5FD] text-slate-900 text-[10px] font-black flex items-center justify-center shadow-xs border border-white dark:border-[#0c1527]">
                           {inCartQty}x
                         </span>
                       )}
                     </button>
                   ) : isInCart ? (
-                    <div className="w-11 h-11 rounded-xl bg-[#2563eb] text-white font-black text-sm flex items-center justify-center shrink-0 shadow-xs">
+                    <div className="w-11 h-11 rounded-xl bg-[#93C5FD] text-slate-900 font-black text-sm flex items-center justify-center shrink-0 shadow-xs">
                       {inCartQty}x
                     </div>
                   ) : (
@@ -776,7 +789,7 @@ export const PDVPage: React.FC = () => {
 
                   {/* Right: Price & Stepper or Add Button */}
                   <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
-                    <span className="text-xs sm:text-sm font-black font-mono text-[#2563eb] dark:text-[#3b82f6]">
+                    <span className="text-xs sm:text-sm font-black font-mono text-[#60a5fa] dark:text-[#93C5FD]">
                       {formatNumber(product.sellPrice)}
                     </span>
 
@@ -809,7 +822,7 @@ export const PDVPage: React.FC = () => {
                               }
                             }}
                             onBlur={() => handleCommitQuantity(product.id)}
-                            className="w-10 h-6 text-center text-xs font-black font-mono bg-white dark:bg-[#0c1527] border-2 border-[#2563eb] rounded-lg text-slate-900 dark:text-white focus:outline-none shadow-xs px-1 mx-0.5"
+                            className="w-10 h-6 text-center text-xs font-black font-mono bg-white dark:bg-[#0c1527] border-2 border-[#93C5FD] rounded-lg text-slate-900 dark:text-white focus:outline-none shadow-xs px-1 mx-0.5"
                           />
                         ) : (
                           <button
@@ -829,7 +842,7 @@ export const PDVPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => updateQuantity(product.id, inCartQty + 1)}
-                          className="w-6 h-6 rounded-lg bg-[#2563eb] text-white hover:bg-blue-500 flex items-center justify-center active:scale-95 transition-all shadow-xs"
+                          className="w-6 h-6 rounded-lg bg-[#93C5FD] text-slate-900 hover:bg-[#7cb5fc] flex items-center justify-center active:scale-95 transition-all shadow-xs"
                           title="Aumentar quantidade"
                         >
                           <Plus className="w-3.5 h-3.5" />
@@ -858,9 +871,9 @@ export const PDVPage: React.FC = () => {
                   }}
                   className={`p-3 rounded-2xl flex flex-col justify-between transition-all cursor-pointer ${
                     isInCart
-                      ? 'bg-blue-50/70 dark:bg-[#0c1527] border-2 border-[#2563eb] shadow-[0_0_15px_rgba(37,99,235,0.18)]'
+                      ? 'bg-blue-50/70 dark:bg-[#0c1527] border-2 border-[#93C5FD] shadow-[0_0_15px_rgba(147,197,253,0.45)]'
                       : isSelected
-                      ? 'bg-blue-50/40 dark:bg-[#0c1830] border-2 border-[#2563eb]/70 shadow-xs'
+                      ? 'bg-blue-50/40 dark:bg-[#0c1830] border-2 border-[#93C5FD]/80 shadow-xs'
                       : 'bg-white dark:bg-[#0c1527] border border-slate-200 dark:border-[#16233d] shadow-2xs'
                   }`}
                 >
@@ -905,7 +918,7 @@ export const PDVPage: React.FC = () => {
                             setTempQtyInput(String(inCartQty));
                           }}
                           title="Clique para alterar a quantidade"
-                          className="px-1.5 py-0.5 rounded-md bg-[#2563eb] hover:bg-blue-600 active:scale-95 text-white font-black text-[10px] cursor-pointer transition-all"
+                          className="px-1.5 py-0.5 rounded-md bg-[#93C5FD] hover:bg-[#7cb5fc] active:scale-95 text-slate-900 font-black text-[10px] cursor-pointer transition-all"
                         >
                           {inCartQty}x
                         </button>
@@ -920,7 +933,7 @@ export const PDVPage: React.FC = () => {
                   </div>
 
                   <div className="mt-3 pt-2 border-t border-slate-100 dark:border-[#16233d] flex items-center justify-between gap-1" onClick={(e) => e.stopPropagation()}>
-                    <span className="text-xs font-black font-mono text-[#2563eb] dark:text-[#3b82f6]">
+                    <span className="text-xs font-black font-mono text-[#60a5fa] dark:text-[#93C5FD]">
                       {formatNumber(product.sellPrice)}
                     </span>
                     {isInCart && (
@@ -952,7 +965,7 @@ export const PDVPage: React.FC = () => {
                               }
                             }}
                             onBlur={() => handleCommitQuantity(product.id)}
-                            className="w-9 h-5 text-center text-xs font-black font-mono bg-white dark:bg-[#0c1527] border border-[#2563eb] rounded text-slate-900 dark:text-white focus:outline-none shadow-xs px-0.5 mx-0.5"
+                            className="w-9 h-5 text-center text-xs font-black font-mono bg-white dark:bg-[#0c1527] border border-[#93C5FD] rounded text-slate-900 dark:text-white focus:outline-none shadow-xs px-0.5 mx-0.5"
                           />
                         ) : (
                           <button
@@ -972,7 +985,7 @@ export const PDVPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => updateQuantity(product.id, inCartQty + 1)}
-                          className="w-5 h-5 rounded-lg bg-[#2563eb] text-white hover:bg-blue-500 flex items-center justify-center active:scale-95 transition-all shadow-xs"
+                          className="w-5 h-5 rounded-lg bg-[#93C5FD] text-slate-900 hover:bg-[#7cb5fc] flex items-center justify-center active:scale-95 transition-all shadow-xs"
                           title="Aumentar quantidade"
                         >
                           <Plus className="w-3 h-3" />
@@ -988,7 +1001,7 @@ export const PDVPage: React.FC = () => {
 
         {/* Infinite Scroll Sentinel & Loading Indicator */}
         {!isLoading && isLoadingMore && (
-          <div className="py-3 flex items-center justify-center gap-2 text-xs font-bold text-[#2563eb] dark:text-blue-400">
+          <div className="py-3 flex items-center justify-center gap-2 text-xs font-bold text-[#60a5fa] dark:text-[#93C5FD]">
             <Loader2 className="w-4 h-4 animate-spin" />
             <span>Carregando...</span>
           </div>

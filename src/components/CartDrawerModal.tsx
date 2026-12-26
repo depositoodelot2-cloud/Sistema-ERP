@@ -260,7 +260,7 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShowCustomerSelect(true)}
-                className="px-2.5 py-1 rounded-lg border border-[#dbeafe] dark:border-blue-900/60 bg-white dark:bg-blue-950/40 hover:bg-blue-50 dark:hover:bg-blue-950/70 text-[#2563eb] dark:text-blue-400 text-[11px] font-bold transition-colors shadow-2xs cursor-pointer"
+                className="px-2.5 py-1 rounded-lg border border-[#dbeafe] dark:border-blue-900/60 bg-white dark:bg-blue-950/40 hover:bg-blue-50 dark:hover:bg-blue-950/70 text-[#60a5fa] dark:text-[#93C5FD] text-[11px] font-bold transition-colors shadow-2xs cursor-pointer"
               >
                 Alterar
               </button>
@@ -305,7 +305,7 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({
                       <button
                         type="button"
                         onClick={() => updateQuantity(item.product.id, item.quantity - 1)}
-                        className="w-6 h-6 rounded-lg bg-white dark:bg-[#1f2e4d] text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-[#253966] flex items-center justify-center shadow-2xs transition-colors active:scale-95"
+                        className="w-6 h-6 rounded-lg bg-white dark:bg-[#1f2e4d] text-[#60a5fa] dark:text-[#93C5FD] hover:bg-blue-50 dark:hover:bg-[#253966] flex items-center justify-center shadow-2xs transition-colors active:scale-95"
                       >
                         <Minus className="w-3 h-3 stroke-[2.5]" />
                       </button>
@@ -328,7 +328,7 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({
                             }
                           }}
                           onBlur={() => handleCommitQuantity(item.product.id)}
-                          className="w-10 h-6 text-center text-xs font-black font-mono bg-white dark:bg-[#0c1527] border-2 border-[#2563eb] rounded-lg text-slate-900 dark:text-white focus:outline-none shadow-xs px-1 mx-0.5"
+                          className="w-10 h-6 text-center text-xs font-black font-mono bg-white dark:bg-[#0c1527] border-2 border-[#93C5FD] rounded-lg text-slate-900 dark:text-white focus:outline-none shadow-xs px-1 mx-0.5"
                         />
                       ) : (
                         <button
@@ -348,7 +348,7 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({
                       <button
                         type="button"
                         onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
-                        className="w-6 h-6 rounded-lg bg-[#2563eb] text-white hover:bg-blue-600 flex items-center justify-center shadow-xs transition-colors active:scale-95"
+                        className="w-6 h-6 rounded-lg bg-[#93C5FD] text-slate-900 hover:bg-[#7cb5fc] flex items-center justify-center shadow-xs transition-colors active:scale-95"
                       >
                         <Plus className="w-3 h-3 stroke-[2.5]" />
                       </button>
@@ -510,7 +510,7 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({
               {/* Acréscimo Aplicado */}
               {surcharge > 0 && (
                 <div className="flex justify-between items-center text-xs">
-                  <div className="flex items-center gap-1.5 text-[#2563eb] dark:text-blue-400 font-bold">
+                  <div className="flex items-center gap-1.5 text-[#60a5fa] dark:text-[#93C5FD] font-bold">
                     <TrendingUp className="w-3.5 h-3.5" />
                     <span>Acréscimo aplicado:</span>
                     <button
@@ -520,7 +520,7 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({
                         setSurchargeVal(surcharge);
                         setShowSurchargeInput(true);
                       }}
-                      className="text-[10px] text-blue-700 dark:text-blue-400 underline ml-1 hover:text-blue-900 cursor-pointer"
+                      className="text-[10px] text-[#60a5fa] dark:text-[#93C5FD] underline ml-1 hover:opacity-80 cursor-pointer"
                     >
                       editar
                     </button>
@@ -532,7 +532,7 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({
                       remover
                     </button>
                   </div>
-                  <span className="font-bold text-[#2563eb] dark:text-blue-400 font-mono">
+                  <span className="font-bold text-[#60a5fa] dark:text-[#93C5FD] font-mono">
                     +{formatCurrency(surcharge)}
                   </span>
                 </div>
@@ -552,7 +552,7 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({
                         onClick={() => setSurchargeType('value')}
                         className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
                           surchargeType === 'value'
-                            ? 'bg-white dark:bg-slate-900 text-[#2563eb] dark:text-blue-400 shadow-xs'
+                            ? 'bg-white dark:bg-slate-900 text-[#60a5fa] dark:text-[#93C5FD] shadow-xs'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                         }`}
                       >
@@ -563,7 +563,7 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({
                         onClick={() => setSurchargeType('percent')}
                         className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
                           surchargeType === 'percent'
-                            ? 'bg-white dark:bg-slate-900 text-[#2563eb] dark:text-blue-400 shadow-xs'
+                            ? 'bg-white dark:bg-slate-900 text-[#60a5fa] dark:text-[#93C5FD] shadow-xs'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                         }`}
                       >
@@ -574,7 +574,7 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({
 
                   {/* Bottom: Input field with prefix, right-aligned number and Aplicar button */}
                   <div className="flex items-center gap-2">
-                    <div className="relative flex-1 flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 transition-all shadow-2xs">
+                    <div className="relative flex-1 flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 focus-within:border-[#93C5FD] focus-within:ring-2 focus-within:ring-[#93C5FD]/30 transition-all shadow-2xs">
                       <span className="text-xs font-bold text-slate-400 select-none mr-2">
                         {surchargeType === 'value' ? 'R$' : '%'}
                       </span>
@@ -625,7 +625,7 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({
 
                   {/* Realtime calculated equivalence for % */}
                   {surchargeType === 'percent' && parseFloat(surchargePercentStr.replace(',', '.')) > 0 && (
-                    <div className="text-[11px] font-medium text-blue-600 dark:text-blue-400 text-right pr-1">
+                    <div className="text-[11px] font-medium text-[#60a5fa] dark:text-[#93C5FD] text-right pr-1">
                       Equivale a +{formatCurrency((subtotal * (parseFloat(surchargePercentStr.replace(',', '.')) || 0)) / 100)} de acréscimo
                     </div>
                   )}
@@ -659,7 +659,7 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({
                       setSurchargePercentStr('');
                       setShowSurchargeInput(true);
                     }}
-                    className="flex items-center gap-1.5 text-xs font-bold text-[#2563eb] dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer"
+                    className="flex items-center gap-1.5 text-xs font-bold text-[#60a5fa] dark:text-[#93C5FD] hover:opacity-80 transition-colors cursor-pointer"
                   >
                     <TrendingUp className="w-3.5 h-3.5" />
                     <span>+ Adicionar Acréscimo</span>

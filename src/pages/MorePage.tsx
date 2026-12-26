@@ -449,7 +449,7 @@ export const MorePage: React.FC = () => {
             onClick={() => setActiveSection('customers')}
             className={`p-3 rounded-2xl flex items-center justify-center gap-2 font-black text-xs transition-all active:scale-98 ${
               activeSection === 'customers'
-                ? 'bg-[#2563eb] text-white shadow-md shadow-blue-500/20'
+                ? 'bg-[#93C5FD] text-slate-900 shadow-md shadow-blue-400/25'
                 : 'bg-slate-50 dark:bg-[#131f38] text-slate-700 dark:text-slate-200 hover:bg-slate-100 border border-slate-200/80 dark:border-[#1e3056]'
             }`}
           >
@@ -458,7 +458,7 @@ export const MorePage: React.FC = () => {
             <span
               className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
                 activeSection === 'customers'
-                  ? 'bg-white/20 text-white'
+                  ? 'bg-slate-900/15 text-slate-900'
                   : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
               }`}
             >
@@ -472,7 +472,7 @@ export const MorePage: React.FC = () => {
             onClick={() => setActiveSection('categories')}
             className={`p-3 rounded-2xl flex items-center justify-center gap-2 font-black text-xs transition-all active:scale-98 ${
               activeSection === 'categories'
-                ? 'bg-[#2563eb] text-white shadow-md shadow-blue-500/20'
+                ? 'bg-[#93C5FD] text-slate-900 shadow-md shadow-blue-400/25'
                 : 'bg-slate-50 dark:bg-[#131f38] text-slate-700 dark:text-slate-200 hover:bg-slate-100 border border-slate-200/80 dark:border-[#1e3056]'
             }`}
           >
@@ -481,7 +481,7 @@ export const MorePage: React.FC = () => {
             <span
               className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
                 activeSection === 'categories'
-                  ? 'bg-white/20 text-white'
+                  ? 'bg-slate-900/15 text-slate-900'
                   : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
               }`}
             >
@@ -498,7 +498,7 @@ export const MorePage: React.FC = () => {
             onClick={() => setActiveSection('operators')}
             className={`p-3 rounded-2xl flex items-center justify-center gap-2 font-black text-xs transition-all active:scale-98 ${
               activeSection === 'operators'
-                ? 'bg-[#2563eb] text-white shadow-md shadow-blue-500/20'
+                ? 'bg-[#93C5FD] text-slate-900 shadow-md shadow-blue-400/25'
                 : 'bg-slate-50 dark:bg-[#131f38] text-slate-700 dark:text-slate-200 hover:bg-slate-100 border border-slate-200/80 dark:border-[#1e3056]'
             }`}
           >
@@ -507,7 +507,7 @@ export const MorePage: React.FC = () => {
             <span
               className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
                 activeSection === 'operators'
-                  ? 'bg-white/20 text-white'
+                  ? 'bg-slate-900/15 text-slate-900'
                   : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
               }`}
             >
@@ -521,7 +521,7 @@ export const MorePage: React.FC = () => {
             onClick={() => setActiveSection('store')}
             className={`p-3 rounded-2xl flex items-center justify-center gap-2 font-black text-xs transition-all active:scale-98 ${
               activeSection === 'store'
-                ? 'bg-[#2563eb] text-white shadow-md shadow-blue-500/20'
+                ? 'bg-[#93C5FD] text-slate-900 shadow-md shadow-blue-400/25'
                 : 'bg-slate-50 dark:bg-[#131f38] text-slate-700 dark:text-slate-200 hover:bg-slate-100 border border-slate-200/80 dark:border-[#1e3056]'
             }`}
           >
@@ -537,7 +537,7 @@ export const MorePage: React.FC = () => {
             onClick={() => setActiveSection('backup')}
             className={`w-full p-2.5 rounded-2xl flex items-center justify-center gap-2 font-black text-xs transition-all active:scale-98 ${
               activeSection === 'backup'
-                ? 'bg-[#2563eb] text-white shadow-md shadow-blue-500/20'
+                ? 'bg-[#93C5FD] text-slate-900 shadow-md shadow-blue-400/25'
                 : 'bg-slate-50 dark:bg-[#131f38] text-slate-700 dark:text-slate-200 hover:bg-slate-100 border border-slate-200/80 dark:border-[#1e3056]'
             }`}
           >
@@ -549,8 +549,8 @@ export const MorePage: React.FC = () => {
 
       {/* Global message/feedback if any */}
       {backupMessage && (
-        <div className="p-3 rounded-2xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-900 text-blue-700 dark:text-blue-300 text-xs font-bold animate-in fade-in flex items-center gap-2">
-          <CheckCircle className="w-4 h-4 shrink-0 text-blue-600" />
+        <div className="p-3 rounded-2xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-900 text-[#60a5fa] dark:text-[#93C5FD] text-xs font-bold animate-in fade-in flex items-center gap-2">
+          <CheckCircle className="w-4 h-4 shrink-0 text-[#60a5fa] dark:text-[#93C5FD]" />
           <span>{backupMessage}</span>
         </div>
       )}
@@ -577,7 +577,7 @@ export const MorePage: React.FC = () => {
                 setEditingCategory(null);
                 setShowCategoryModal(true);
               }}
-              className="h-10 px-3.5 rounded-2xl bg-[#2563eb] hover:bg-blue-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-blue-500/20 active:scale-95 transition-all"
+              className="h-10 px-3.5 rounded-2xl bg-[#93C5FD] hover:bg-[#7cb5fc] text-slate-900 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-blue-400/25 active:scale-95 transition-all"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
               <span>Nova Categoria</span>
@@ -658,7 +658,7 @@ export const MorePage: React.FC = () => {
                 setEditingCustomer(null);
                 setShowCustomerModal(true);
               }}
-              className="h-10 px-3.5 rounded-2xl bg-[#2563eb] hover:bg-blue-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-blue-500/20 active:scale-95 transition-all"
+              className="h-10 px-3.5 rounded-2xl bg-[#93C5FD] hover:bg-[#7cb5fc] text-slate-900 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-blue-400/25 active:scale-95 transition-all"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
               <span>Novo Cliente</span>
@@ -673,7 +673,7 @@ export const MorePage: React.FC = () => {
               value={customerSearch}
               onChange={(e) => setCustomerSearch(e.target.value)}
               placeholder="Buscar por nome, documento, telefone, cidade ou intenção..."
-              className="w-full pl-10 pr-10 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0e172a] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#2563eb] shadow-2xs"
+              className="w-full pl-10 pr-10 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0e172a] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#93C5FD] shadow-2xs"
             />
             {customerSearch && (
               <button
@@ -699,7 +699,7 @@ export const MorePage: React.FC = () => {
                   className="rounded-3xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0e172a] p-4 flex items-center justify-between shadow-xs transition-all hover:border-slate-300 dark:hover:border-[#22355c]"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-2xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-900/60 text-[#2563eb] flex items-center justify-center font-black text-sm shrink-0">
+                    <div className="w-10 h-10 rounded-2xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-900/60 text-[#60a5fa] dark:text-[#93C5FD] flex items-center justify-center font-black text-sm shrink-0">
                       {c.name.substring(0, 2).toUpperCase()}
                     </div>
                     <div className="min-w-0">
@@ -769,7 +769,7 @@ export const MorePage: React.FC = () => {
                 setEditingOperator(null);
                 setShowOperatorModal(true);
               }}
-              className="h-10 px-3.5 rounded-2xl bg-[#2563eb] hover:bg-blue-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-blue-500/20 active:scale-95 transition-all"
+              className="h-10 px-3.5 rounded-2xl bg-[#93C5FD] hover:bg-[#7cb5fc] text-slate-900 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-blue-400/25 active:scale-95 transition-all"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
               <span>Novo Vendedor</span>
@@ -785,14 +785,14 @@ export const MorePage: React.FC = () => {
               >
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-slate-100 dark:bg-[#131f38] border border-slate-200 dark:border-[#1e3056] text-slate-700 dark:text-slate-200 flex items-center justify-center font-black text-sm shrink-0">
-                    <User className="w-5 h-5 text-[#2563eb]" />
+                    <User className="w-5 h-5 text-[#60a5fa] dark:text-[#93C5FD]" />
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="font-extrabold text-sm text-slate-900 dark:text-white">
                         {op.name}
                       </span>
-                      <span className="px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wide bg-blue-50 dark:bg-blue-950/60 text-[#2563eb] border border-blue-200 dark:border-blue-900">
+                      <span className="px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wide bg-blue-50 dark:bg-blue-950/60 text-[#60a5fa] dark:text-[#93C5FD] border border-blue-200 dark:border-blue-900">
                         {op.role === 'admin' ? 'Administrador' : 'Vendedor'}
                       </span>
                     </div>
@@ -865,7 +865,7 @@ export const MorePage: React.FC = () => {
                 type="text"
                 value={settings.name}
                 onChange={(e) => setSettings({ ...settings, name: e.target.value })}
-                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#2563eb]"
+                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#93C5FD]"
                 required
               />
             </div>
@@ -880,7 +880,7 @@ export const MorePage: React.FC = () => {
                 value={settings.tradingName || ''}
                 onChange={(e) => setSettings({ ...settings, tradingName: e.target.value })}
                 placeholder="Ex: Nome Empresarial Ltda (opcional)"
-                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#2563eb]"
+                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#93C5FD]"
               />
             </div>
 
@@ -895,7 +895,7 @@ export const MorePage: React.FC = () => {
                   value={settings.document}
                   onChange={(e) => setSettings({ ...settings, document: e.target.value })}
                   placeholder="00.000.000/0001-00"
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#2563eb]"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#93C5FD]"
                 />
               </div>
 
@@ -908,7 +908,7 @@ export const MorePage: React.FC = () => {
                   value={settings.phone}
                   onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
                   placeholder="(00) 00000-0000"
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#2563eb]"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#93C5FD]"
                 />
               </div>
             </div>
@@ -923,7 +923,7 @@ export const MorePage: React.FC = () => {
                 value={settings.address}
                 onChange={(e) => setSettings({ ...settings, address: e.target.value })}
                 placeholder="Rua, Número, Bairro"
-                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#2563eb]"
+                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#93C5FD]"
               />
             </div>
 
@@ -937,7 +937,7 @@ export const MorePage: React.FC = () => {
                 value={settings.cityState}
                 onChange={(e) => setSettings({ ...settings, cityState: e.target.value })}
                 placeholder="São Paulo - SP"
-                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#2563eb]"
+                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#93C5FD]"
               />
             </div>
 
@@ -952,7 +952,7 @@ export const MorePage: React.FC = () => {
                   value={settings.pixKey}
                   onChange={(e) => setSettings({ ...settings, pixKey: e.target.value })}
                   placeholder="Chave PIX para pagamentos"
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#2563eb]"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#93C5FD]"
                 />
               </div>
 
@@ -968,7 +968,7 @@ export const MorePage: React.FC = () => {
                       pixKeyType: e.target.value as StoreSettings['pixKeyType'],
                     })
                   }
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#2563eb]"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#93C5FD]"
                 >
                   <option value="cnpj">CNPJ</option>
                   <option value="cpf">CPF</option>
@@ -989,7 +989,7 @@ export const MorePage: React.FC = () => {
                 onChange={(e) => setSettings({ ...settings, receiptFooter: e.target.value })}
                 rows={2}
                 placeholder="Ex: Obrigado pela preferência! Volte sempre!"
-                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2563eb] resize-none"
+                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#93C5FD] resize-none"
               />
             </div>
 
@@ -1007,7 +1007,7 @@ export const MorePage: React.FC = () => {
                       printerWidth: e.target.value as '80mm' | '58mm',
                     })
                   }
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#2563eb]"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#131f38] text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#93C5FD]"
                 >
                   <option value="80mm">80mm (Bobina térmica padrão)</option>
                   <option value="58mm">58mm (Mini impressora térmica portátil)</option>
@@ -1022,7 +1022,7 @@ export const MorePage: React.FC = () => {
                     onChange={(e) =>
                       setSettings({ ...settings, enableSound: e.target.checked })
                     }
-                    className="w-4 h-4 rounded text-blue-600"
+                    className="w-4 h-4 rounded accent-[#93C5FD]"
                   />
                   <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
                     Bip sonoro no PDV
@@ -1035,7 +1035,7 @@ export const MorePage: React.FC = () => {
             <div className="pt-2">
               <button
                 type="submit"
-                className="w-full py-3 rounded-2xl bg-[#2563eb] hover:bg-blue-600 text-white font-extrabold text-sm shadow-md shadow-blue-500/20 active:scale-98 transition-all flex items-center justify-center gap-2"
+                className="w-full py-3 rounded-2xl bg-[#93C5FD] hover:bg-[#7cb5fc] text-slate-900 font-extrabold text-sm shadow-md shadow-blue-400/25 active:scale-98 transition-all flex items-center justify-center gap-2"
               >
                 <Save className="w-4 h-4 stroke-[2.5]" />
                 <span>Salvar Informações da Loja</span>
@@ -1091,7 +1091,7 @@ export const MorePage: React.FC = () => {
           <div className="rounded-3xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/60 dark:bg-[#0c1830] p-4 shadow-xs space-y-3">
             <div className="flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-2xl bg-[#2563eb] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <div className="w-9 h-9 rounded-2xl bg-[#93C5FD] text-slate-900 flex items-center justify-center shrink-0 shadow-xs">
                   <Cloud className="w-5 h-5 stroke-[2.2]" />
                 </div>
                 <div className="min-w-0">
@@ -1102,7 +1102,7 @@ export const MorePage: React.FC = () => {
                     <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0 animate-pulse" title="Conectado" />
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                    Projeto: <span className="font-mono font-bold text-blue-600 dark:text-blue-400">gen-lang-client-0201148502</span>
+                    Projeto: <span className="font-mono font-bold text-[#60a5fa] dark:text-[#93C5FD]">gen-lang-client-0201148502</span>
                   </p>
                 </div>
               </div>
@@ -1110,7 +1110,7 @@ export const MorePage: React.FC = () => {
                 type="button"
                 onClick={handleSyncCloud}
                 disabled={isSyncingCloud}
-                className="px-3.5 py-2 rounded-xl bg-[#2563eb] hover:bg-blue-600 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 shadow-xs active:scale-95 transition-all cursor-pointer"
+                className="px-3.5 py-2 rounded-xl bg-[#93C5FD] hover:bg-[#7cb5fc] disabled:opacity-60 text-slate-900 text-xs font-bold flex items-center gap-1.5 shrink-0 shadow-xs active:scale-95 transition-all cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isSyncingCloud ? 'animate-spin' : ''}`} />
                 <span>{isSyncingCloud ? 'Sincronizando...' : 'Sincronizar Nuvem'}</span>
@@ -1136,7 +1136,7 @@ export const MorePage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleExportBackup}
-                className="px-3.5 py-2 rounded-xl bg-[#2563eb] text-white text-xs font-bold hover:bg-blue-600 flex items-center gap-1.5 shrink-0 shadow-xs active:scale-95 transition-all cursor-pointer"
+                className="px-3.5 py-2 rounded-xl bg-[#93C5FD] text-slate-900 text-xs font-bold hover:bg-[#7cb5fc] flex items-center gap-1.5 shrink-0 shadow-xs active:scale-95 transition-all cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Exportar</span>
@@ -1337,7 +1337,7 @@ export const MorePage: React.FC = () => {
           <div className="rounded-3xl border border-slate-200 dark:border-[#1a2846] bg-white dark:bg-[#0e172a] p-4 sm:p-5 space-y-4 shadow-xs">
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-[#1e2f52] pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-900 text-[#2563eb] flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-2xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-900 text-[#60a5fa] dark:text-[#93C5FD] flex items-center justify-center shrink-0">
                   <Printer className="w-4 h-4 stroke-[2.2]" />
                 </div>
                 <div>
@@ -1373,7 +1373,7 @@ export const MorePage: React.FC = () => {
                   onClick={() => setSettings({ ...settings, printerWidth: '80mm' })}
                   className={`p-3 rounded-2xl border text-xs font-bold flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
                     settings.printerWidth === '80mm'
-                      ? 'border-[#2563eb] bg-blue-50/60 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-300 shadow-2xs ring-1 ring-[#2563eb]'
+                      ? 'border-[#93C5FD] bg-blue-50/60 dark:bg-blue-950/40 text-[#60a5fa] dark:text-[#93C5FD] shadow-2xs ring-1 ring-[#93C5FD]'
                       : 'border-slate-200 dark:border-[#1e2f52] bg-slate-50 dark:bg-[#131f38] text-slate-700 dark:text-slate-300 hover:bg-slate-100'
                   }`}
                 >
@@ -1386,7 +1386,7 @@ export const MorePage: React.FC = () => {
                   onClick={() => setSettings({ ...settings, printerWidth: '58mm' })}
                   className={`p-3 rounded-2xl border text-xs font-bold flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
                     settings.printerWidth === '58mm'
-                      ? 'border-[#2563eb] bg-blue-50/60 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-300 shadow-2xs ring-1 ring-[#2563eb]'
+                      ? 'border-[#93C5FD] bg-blue-50/60 dark:bg-blue-950/40 text-[#60a5fa] dark:text-[#93C5FD] shadow-2xs ring-1 ring-[#93C5FD]'
                       : 'border-slate-200 dark:border-[#1e2f52] bg-slate-50 dark:bg-[#131f38] text-slate-700 dark:text-slate-300 hover:bg-slate-100'
                   }`}
                 >
@@ -1407,7 +1407,7 @@ export const MorePage: React.FC = () => {
                   onClick={() => setSettings({ ...settings, printerCopies: 1 })}
                   className={`py-2 px-3 rounded-2xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                     (settings.printerCopies || 1) === 1
-                      ? 'border-[#2563eb] bg-blue-50/60 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-300 shadow-2xs ring-1 ring-[#2563eb]'
+                      ? 'border-[#93C5FD] bg-blue-50/60 dark:bg-blue-950/40 text-[#60a5fa] dark:text-[#93C5FD] shadow-2xs ring-1 ring-[#93C5FD]'
                       : 'border-slate-200 dark:border-[#1e2f52] bg-slate-50 dark:bg-[#131f38] text-slate-700 dark:text-slate-300 hover:bg-slate-100'
                   }`}
                 >
@@ -1419,7 +1419,7 @@ export const MorePage: React.FC = () => {
                   onClick={() => setSettings({ ...settings, printerCopies: 2 })}
                   className={`py-2 px-3 rounded-2xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                     settings.printerCopies === 2
-                      ? 'border-[#2563eb] bg-blue-50/60 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-300 shadow-2xs ring-1 ring-[#2563eb]'
+                      ? 'border-[#93C5FD] bg-blue-50/60 dark:bg-blue-950/40 text-[#60a5fa] dark:text-[#93C5FD] shadow-2xs ring-1 ring-[#93C5FD]'
                       : 'border-slate-200 dark:border-[#1e2f52] bg-slate-50 dark:bg-[#131f38] text-slate-700 dark:text-slate-300 hover:bg-slate-100'
                   }`}
                 >
@@ -1437,7 +1437,7 @@ export const MorePage: React.FC = () => {
                   onChange={(e) =>
                     setSettings({ ...settings, autoPrintOnSale: e.target.checked })
                   }
-                  className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500"
+                  className="w-4 h-4 rounded accent-[#93C5FD] focus:ring-[#93C5FD]"
                 />
                 <div className="flex flex-col">
                   <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
@@ -1456,7 +1456,7 @@ export const MorePage: React.FC = () => {
                   onChange={(e) =>
                     setSettings({ ...settings, condensedFont: e.target.checked })
                   }
-                  className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500"
+                  className="w-4 h-4 rounded accent-[#93C5FD] focus:ring-[#93C5FD]"
                 />
                 <div className="flex flex-col">
                   <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
@@ -1483,7 +1483,7 @@ export const MorePage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleSavePrinterSettings}
-                className="py-2.5 px-3 rounded-2xl bg-[#2563eb] hover:bg-blue-600 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-blue-500/20 active:scale-95 transition-all cursor-pointer"
+                className="py-2.5 px-3 rounded-2xl bg-[#93C5FD] hover:bg-[#7cb5fc] text-slate-900 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-blue-400/25 active:scale-95 transition-all cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span>Salvar Impressora</span>
